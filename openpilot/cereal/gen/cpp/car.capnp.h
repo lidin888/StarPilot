@@ -3258,6 +3258,8 @@ public:
 
   inline bool getSteerAtStandstill() const;
 
+  inline  ::uint8_t getHyundaiCameraRadarTracks() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -3441,6 +3443,9 @@ public:
 
   inline bool getSteerAtStandstill();
   inline void setSteerAtStandstill(bool value);
+
+  inline  ::uint8_t getHyundaiCameraRadarTracks();
+  inline void setHyundaiCameraRadarTracks( ::uint8_t value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -8524,6 +8529,20 @@ inline bool CarParams::Builder::getSteerAtStandstill() {
 inline void CarParams::Builder::setSteerAtStandstill(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<999>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t CarParams::Reader::getHyundaiCameraRadarTracks() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<125>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t CarParams::Builder::getHyundaiCameraRadarTracks() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<125>() * ::capnp::ELEMENTS);
+}
+inline void CarParams::Builder::setHyundaiCameraRadarTracks( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<125>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::cereal::CarParams::SafetyModel CarParams::SafetyConfig::Reader::getSafetyModel() const {

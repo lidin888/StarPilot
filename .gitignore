@@ -80,6 +80,7 @@ openpilot/selfdrive/pandad/tests/test_aol_protocol
 openpilot/selfdrive/pandad/tests/test_aol_wire
 openpilot/selfdrive/pandad/tests/test_panda_usb
 openpilot/selfdrive/pandad/tests/test_panda_debug
+openpilot/selfdrive/pandad/tests/test_panda_spi_debug
 openpilot/selfdrive/pandad/tests/test_panda_faults
 openpilot/selfdrive/pandad/tests/test_panda_owner
 openpilot/selfdrive/pandad/tests/test_peripheral_state
