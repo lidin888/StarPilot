@@ -5,6 +5,7 @@ from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.starpilot.ui.layout_preview_sidebar import metric_rects
 from openpilot.starpilot.ui.presentation import FontRole
+from openpilot.system.ui.lib.multilang import tr
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,7 @@ def render_sidebar(fonts, frame, metrics):
   rl.draw_rectangle_rec(frame, rl.BLACK)
   for rect, metric in zip(metric_rects(frame, len(metrics)), metrics, strict=True):
     rl.draw_rectangle_rounded_lines_ex(rect, .3, 10, 2, rl.Color(255, 255, 255, 85))
-    for line, y in ((metric.label, rect.y + 24), (metric.value, rect.y + 68)):
+    for line, y in ((tr(metric.label), rect.y + 24), (metric.value, rect.y + 68)):
       size = 30
       measured = fonts.measure(line, FontRole.SEMI_BOLD, size)
       while measured.width > rect.width - 22 and size > 16:

@@ -32,6 +32,7 @@ DESCRIPTIONS = {
   'RecordFront': tr_noop("Upload data from the cabin camera and help improve the driver monitoring algorithm."),
   "IsMetric": tr_noop("Display speed in km/h instead of mph."),
   "RecordAudio": tr_noop("Record and store microphone audio while driving. The audio will be included in the dashcam video in comma connect."),
+  "RecordCameraVideo": tr_noop("Record camera video while driving. Disable to save disk space and CPU (rlogs and qlogs are still recorded)."),
 }
 
 
@@ -87,6 +88,12 @@ class TogglesLayout(Widget):
         lambda: tr("Record and Upload Microphone Audio"),
         DESCRIPTIONS["RecordAudio"],
         "microphone.png",
+        True,
+      ),
+      "RecordCameraVideo": (
+        lambda: tr("Record Camera Video"),
+        DESCRIPTIONS["RecordCameraVideo"],
+        "monitoring.png",
         True,
       ),
       "IsMetric": (

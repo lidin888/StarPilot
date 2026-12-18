@@ -6,30 +6,60 @@ import math
 from collections import deque
 from collections.abc import Callable
 
-FEATURE_HEADER_HEIGHT = 88
-FEATURE_BACK_WIDTH = 208
-FEATURE_ROW_TOP = 112
-FEATURE_ROW_HEIGHT = 154
+try:
+  pass
+  from openpilot.system.ui.lib.application import gui_app
+except Exception:
+  gui_app = None
+
+DESIGN_WIDTH = 2160
+DESIGN_HEIGHT = 1080
+
+
+def _canvas_size() -> tuple[float, float]:
+  if gui_app is None:
+    return float(DESIGN_WIDTH), float(DESIGN_HEIGHT)
+  return float(gui_app.width), float(gui_app.height)
+
+
+def sx(value: float) -> float:
+  """Map a 2160-wide design coordinate into the actual panel canvas."""
+  width, _ = _canvas_size()
+  if value <= 520:
+    return float(value)
+  return 520 + (value - 520) * (width - 520) / (DESIGN_WIDTH - 520)
+
+
+def sy(value: float) -> float:
+  """Map a 1080-high design coordinate into the actual canvas height."""
+  _, height = _canvas_size()
+  return float(value) * height / DESIGN_HEIGHT
+
+
+FEATURE_HEADER_HEIGHT = sy(88)
+FEATURE_BACK_WIDTH = sx(208)
+FEATURE_ROW_TOP = sy(112)
+FEATURE_ROW_HEIGHT = sy(154)
 FEATURE_VISIBLE_ROWS = 5
-FEATURE_CONTROL_LEFT = 1748
-FEATURE_CONTROL_RIGHT = 2118
-FEATURE_BUTTON_TOP = 64
-FEATURE_BUTTON_HEIGHT = 80
-FEATURE_ACTION_MARGIN = 36
-FEATURE_PAGE_COUNTER_WIDTH = 160
-FEATURE_FOOTER_CENTER = 1015
-FEATURE_FOOTER_BOTTOM = 1080
-FEATURE_FOOTER_BUTTON_WIDTH = 540
-FEATURE_FOOTER_BUTTON_HEIGHT = 84
-FEATURE_TAP_SLOP = 36
-FEATURE_SWIPE_DISTANCE = 120
-FEATURE_FLICK_DISTANCE = 60
+FEATURE_CONTROL_LEFT = sx(1748)
+FEATURE_CONTROL_RIGHT = sx(2118)
+FEATURE_BUTTON_TOP = sy(64)
+FEATURE_BUTTON_HEIGHT = sy(80)
+FEATURE_ACTION_MARGIN = sy(36)
+FEATURE_PAGE_COUNTER_WIDTH = sx(160)
+FEATURE_FOOTER_CENTER = sy(1015)
+FEATURE_FOOTER_BOTTOM = sy(1080)
+FEATURE_FOOTER_BUTTON_WIDTH = sx(540)
+FEATURE_FOOTER_BUTTON_HEIGHT = sy(84)
+FEATURE_TAP_SLOP = sy(36)
+FEATURE_SWIPE_DISTANCE = sy(120)
+FEATURE_FLICK_DISTANCE = sy(60)
 FEATURE_FLICK_VELOCITY = 800
 FEATURE_FLICK_WINDOW = 0.1
 FEATURE_FLICK_PAUSE = 0.06
-TOOLBAR_CHIP_HEIGHT = FEATURE_ROW_HEIGHT - 2 * 36
-TOOLBAR_LABEL_WIDTH = 110
-TOOLBAR_SLOT_GAP = 40
+TOOLBAR_CHIP_HEIGHT = FEATURE_ROW_HEIGHT - 2 * sy(36)
+TOOLBAR_LABEL_WIDTH = sx(110)
+TOOLBAR_SLOT_GAP = sx(40)
 
 SOUND_PRESETS = ("0", "10", "25", "50", "75", "100", "Auto")
 SYSTEM_PRESETS = {
@@ -196,7 +226,7 @@ def toolbar_rects(state: FeatureSettingsState) -> tuple[tuple[str, str, tuple[fl
 def value_editor_rect(state: FeatureSettingsState) -> tuple[float, float, float, float]:
   left = (520 if state.sidebar_expanded else 20) + 55
   top = feature_row_top(state) + 24
-  return left, top, 2094 - left, 1020 - top
+  return left, top, sx(2094) - left, sy(1020) - top
 
 
 def value_done_rect(state: FeatureSettingsState) -> tuple[float, float, float, float]:
@@ -311,7 +341,7 @@ def sound_editor_state(state: FeatureSettingsState, key: str | None) -> FeatureS
 
 def feature_page_counter_left(state: FeatureSettingsState) -> float:
   left = 520 if state.sidebar_expanded else 20
-  return (left + 25 + 2120 - FEATURE_PAGE_COUNTER_WIDTH) / 2
+  return (left + 25 + sx(2120) - FEATURE_PAGE_COUNTER_WIDTH) / 2
 
 
 def feature_footer_top(state: FeatureSettingsState) -> float:
@@ -322,7 +352,7 @@ def feature_footer_buttons(state: FeatureSettingsState) -> tuple[tuple[float, fl
   left = 520 if state.sidebar_expanded else 20
   y = FEATURE_FOOTER_CENTER - FEATURE_FOOTER_BUTTON_HEIGHT / 2
   buttons = tuple((center - FEATURE_FOOTER_BUTTON_WIDTH / 2, y, FEATURE_FOOTER_BUTTON_WIDTH, FEATURE_FOOTER_BUTTON_HEIGHT)
-                  for center in ((left + 25 + 1320) / 2, (1320 + 2120) / 2))
+                  for center in ((left + 25 + sx(1320)) / 2, (sx(1320) + sx(2120)) / 2))
   return buttons[0], buttons[1]
 
 
@@ -333,7 +363,7 @@ def feature_footer_target(x: float, y: float, state: FeatureSettingsState) -> in
   counter_left = feature_page_counter_left(state)
   if left <= x < counter_left:
     return -1
-  if counter_left + FEATURE_PAGE_COUNTER_WIDTH < x <= 2140:
+  if counter_left + FEATURE_PAGE_COUNTER_WIDTH < x <= sx(2140):
     return 1
   return None
 
@@ -435,13 +465,13 @@ class FeatureInput:
     left = (520 if state.sidebar_expanded else 20) + 25
     if include_sidebar and state.sidebar_expanded:
       left = 0
-    return left <= x <= 2125 and feature_row_top(state) <= y < feature_row_top(state) + feature_page_rows(state) * FEATURE_ROW_HEIGHT
+    return left <= x <= sx(2125) and feature_row_top(state) <= y < feature_row_top(state) + feature_page_rows(state) * FEATURE_ROW_HEIGHT
 
   @staticmethod
   def target(x: float, y: float, state: FeatureSettingsState) -> FeatureUiAction | None:
     left = 520 if state.sidebar_expanded else 20
     row_top = feature_row_top(state)
-    if not left <= x <= 2140:
+    if not left <= x <= sx(2140):
       return None
     if 12 <= y <= 12 + FEATURE_HEADER_HEIGHT:
       return FeatureUiAction("back") if not state.sidebar_expanded and x < left + FEATURE_BACK_WIDTH else None
@@ -483,7 +513,7 @@ class FeatureInput:
           return FeatureUiAction("open", row)
         local_y = y - row_top - visible * FEATURE_ROW_HEIGHT
         if row.available and FEATURE_CONTROL_LEFT <= x <= FEATURE_CONTROL_RIGHT and 18 <= local_y <= FEATURE_ROW_HEIGHT - 18:
-          return FeatureUiAction("change", row, -1 if x < 1930 else 1)
+          return FeatureUiAction("change", row, -1 if x < sx(1930) else 1)
         return None
       if row.page and row.available:
         return FeatureUiAction("open", row)
@@ -496,10 +526,10 @@ class FeatureInput:
         if row.repair_value:
           return FeatureUiAction("change", row) if FEATURE_ACTION_MARGIN <= local_y <= FEATURE_ROW_HEIGHT - FEATURE_ACTION_MARGIN else None
         if boolean_value(row) is not None:
-          return FeatureUiAction("change", row, -1 if x < 1930 else 1) if 18 <= local_y <= FEATURE_ROW_HEIGHT - 18 else None
+          return FeatureUiAction("change", row, -1 if x < sx(1930) else 1) if 18 <= local_y <= FEATURE_ROW_HEIGHT - 18 else None
         if row.key and FEATURE_BUTTON_TOP <= local_y <= FEATURE_BUTTON_TOP + FEATURE_BUTTON_HEIGHT:
-          if 1760 <= x <= 1915 or 1940 <= x <= 2095:
-            return FeatureUiAction("change", row, -1 if x < 1930 else 1)
+          if sx(1760) <= x <= sx(1915) or sx(1940) <= x <= sx(2095):
+            return FeatureUiAction("change", row, -1 if x < sx(1930) else 1)
       if row.key or row.value or row.reason:
         return FeatureUiAction("details", row)
     return None

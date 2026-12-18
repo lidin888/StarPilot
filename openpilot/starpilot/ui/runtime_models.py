@@ -199,14 +199,18 @@ class ModelSettingsRuntime:
       dialog = MultiOptionDialog("Download models", [small, all_models], callback=pick)
       gui_app.push_widget(dialog)
       return
-    if not confirmed and (action == "delete" or needs_gpu):
+    if not confirmed and (action in ("delete", "delete_onnx") or action == "compile_onnx" or needs_gpu):
       def done(result):
         if result == DialogResult.CONFIRM and self._mode == ShellMode.SETTINGS and self.selected == Destination.DRIVING_MODEL:
           self._model_do(action, model_id, profile, True)
       name = model.get("label", model_id) if model else model_id
-      question = (f"Delete {name}? Its downloaded files are removed." if action == "delete" else
-                  "Download Chestnut models? They need an external GPU to run.")
-      gui_app.push_widget(ConfirmDialog(question, "Delete" if action == "delete" else "Download", callback=done))
+      if action in ("delete", "delete_onnx"):
+        question, confirm = f"Delete {name}? Its downloaded files are removed.", "Delete"
+      elif action == "compile_onnx":
+        question, confirm = f"Compile {name}? This can take several minutes on the GPU.", "Compile"
+      else:
+        question, confirm = "Download Chestnut models? They need an external GPU to run.", "Download"
+      gui_app.push_widget(ConfirmDialog(question, confirm, callback=done))
       return
     if small_only:
       request[1]["smallOnly"] = True

@@ -179,8 +179,8 @@ class UIState:
     self.navigation_enabled = self.params.get_bool("NavigationEnabled")
     self.nav_destination_set = self.params.get("NavDestination") is not None
     self.jetlink_status_feed = None if self.replay_clock is not None else JetlinkStatusFeed()
-    if self.jetlink_status_feed is not None:
-      self.jetlink_status_feed.set_enabled(True)
+    # The polling thread must start only after the raylib/X11 window is initialized:
+    # starting it earlier makes RGFW's X11 setup crash on the desktop software renderer.
     self.chestnut_present: bool = False
     self._gpu_artifacts = None if self.replay_clock is not None else ModelManager()
     self._gpu_artifacts_at: float | None = None
@@ -235,6 +235,10 @@ class UIState:
 
   def received_since_started(self, service: str) -> bool:
     return self.sm.recv_frame[service] > self.started_frame
+
+  def start_background_feeds(self) -> None:
+    if self.jetlink_status_feed is not None:
+      self.jetlink_status_feed.set_enabled(True)
 
   def update(self) -> None:
     replay_clock = getattr(self, "replay_clock", None)
@@ -459,17 +463,25 @@ class UIState:
       return
     if getattr(self, "replay_clock", None) is not None:
       self.chestnut_present = detected
+    # PC locally runs the big model on the machine's GPU: once modeld marks the big model active,
+    # treat it as the active big-model (EGPU) source so the EGPU/Chestnut icon lights up.
+    local_big = PC and self.chestnut_active is True
+    if local_big and model_fresh and self.sm["modelV2"].big:
+      self.chestnut_present = True
+    if PC and not self.chestnut_present and self.chestnut_loading and not model_seen:
+      self.chestnut_state = ChestnutState.LOADING
+      return
     if model_fresh and self.sm["modelV2"].big:
       self.chestnut_output_seen = True
     if not self.chestnut_present:
       self.chestnut_state = ChestnutState.DISCONNECTED
-    elif detected and model_fresh and self.sm["modelV2"].big:
+    elif (detected or local_big) and model_fresh and self.sm["modelV2"].big:
       self.chestnut_state = ChestnutState.ACTIVE
     elif model_fresh and not self.sm["modelV2"].big:
       self.chestnut_state = ChestnutState.FAILED
     elif not self.chestnut_output_seen and self.chestnut_loading:
       self.chestnut_state = ChestnutState.LOADING
-    elif not detected:
+    elif not (detected or local_big):
       self.chestnut_state = ChestnutState.FAILED
     elif not self.chestnut_output_seen and (self.chestnut_loading or not model_seen or self.chestnut_active is not False):
       self.chestnut_state = ChestnutState.LOADING

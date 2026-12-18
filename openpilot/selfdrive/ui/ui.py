@@ -4,18 +4,26 @@ import sys
 import time
 
 from openpilot.cereal import messaging
-from openpilot.common.hardware import COMMA_HARDWARE, HARDWARE
+from openpilot.common.hardware import COMMA_HARDWARE, HARDWARE, PC
 from openpilot.common.time_helpers import refresh_local_timezone
 from openpilot.common.realtime import Priority, config_realtime_process, drop_realtime, set_core_affinity
-from openpilot.system.ui.lib.application import gui_app
-from openpilot.selfdrive.ui.layouts.main import MainLayout
-from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
+# Import ui_state before application/raylib: its opendbc native deps must be loaded
+# before RGFW's X11 init, otherwise rl.init_window() segfaults on the desktop RLSW backend.
 from openpilot.selfdrive.ui.ui_state import device, ui_state
+from openpilot.system.ui.lib.application import gui_app
 from openpilot.starpilot.ui.presentation import Profile
 from openpilot.starpilot.ui.startup import select_ui
 from openpilot.starpilot.ui.wheel_input import poll_screen_off_wheel
 
 BIG_UI = gui_app.big_ui()
+# Import only the layout this process actually renders. Loading both large and
+# compact layout trees before the window is created crashes RLSW's X11 init.
+if BIG_UI:
+  from openpilot.selfdrive.ui.layouts.main import MainLayout
+  MiciMainLayout = None
+else:
+  from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
+  MainLayout = None
 
 
 def update_frame(preview=None, controllers=None, star=None, game_mode=None, arabesque=None, *, home_ignition=None):
@@ -59,6 +67,7 @@ def main():
   print(f"UI: {'StarPilot' if selection.custom else 'upstream'} selected ({selection.reason})", file=sys.stderr, flush=True)
   star_ui = selection.custom
   gui_app.init_window("UI")
+  ui_state.start_background_feeds()
   if star_ui:
     from openpilot.starpilot.ui.runtime_app import StarMainLayout, StarMiciMainLayout
     from openpilot.starpilot.ui.layout_preview_runtime import LayoutPreviewRuntime
@@ -134,6 +143,14 @@ def main():
             close_layout()
     elif BIG_UI and close_layout is not None:
       close_layout()
+    # On PC, closing the window (clicking the X) should also exit the manager
+    # instead of letting it restart the UI. DoShutdown makes the manager break
+    # out of its loop and exit the whole system.
+    if PC:
+      from openpilot.starpilot.ui.raylib import rl
+      if rl.window_should_close():
+        from openpilot.common.params import Params
+        Params().put_bool("DoShutdown", True)
 
 
 if __name__ == "__main__":

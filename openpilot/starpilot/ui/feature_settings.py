@@ -9,7 +9,7 @@ from openpilot.starpilot.ui.raylib import rl
 from openpilot.starpilot.ui import clip
 from openpilot.starpilot.ui.feature_settings_state import (
   FeatureRow, FeatureSettingsState, FeatureUiAction, FEATURE_CONFIRM_ACTIONS, is_long_confirm_action, boolean_value as _boolean_value,
-  FEATURE_ROW_HEIGHT, FEATURE_CONTROL_LEFT, FEATURE_CONTROL_RIGHT,
+  FEATURE_ROW_HEIGHT, FEATURE_CONTROL_LEFT, FEATURE_CONTROL_RIGHT, sx, sy,
   FEATURE_BUTTON_TOP, FEATURE_BUTTON_HEIGHT, FEATURE_ACTION_MARGIN, FEATURE_HEADER_HEIGHT,
   FEATURE_TAP_SLOP, FEATURE_FLICK_DISTANCE, FEATURE_PAGE_COUNTER_WIDTH, TOOLBAR_LABEL_WIDTH,
   toolbar_rects, feature_body_top, feature_page_rows, feature_scroll, feature_action_left, feature_action_rects, feature_row_top,
@@ -23,13 +23,13 @@ from openpilot.starpilot.ui.settings_geometry import (
   draw_aether_toggle, draw_rounded_fill, draw_rounded_stroke, draw_settings_header, elide_text,
 )
 
-LABEL_SIZE = 50
-DETAIL_SIZE = 35
+LABEL_SIZE = max(40, round(sy(50)))
+DETAIL_SIZE = max(28, round(sy(35)))
 SUBTITLE_MIN_SIZE = 24
 SUBTITLE_TONES = {"ok": rl.Color(70, 200, 110, 255), "warn": rl.Color(251, 191, 36, 255)}
 PAGE_TRANSITION_TIME = 0.18
 EDGE_ACCENT = rl.color_lerp(PANEL_BG, ACCENT, 0.4)
-EDGE_FADE_HEIGHT = 96
+EDGE_FADE_HEIGHT = sy(96)
 EDGE_FADE_CLEAR = rl.Color(PANEL_BG.r, PANEL_BG.g, PANEL_BG.b, 0)
 VALUE_SELECTED_BORDER = rl.Color(ACCENT.r, ACCENT.g, ACCENT.b, 100)
 VALUE_DONE_BG = rl.Color(ACCENT.r, ACCENT.g, ACCENT.b, 34)
@@ -106,11 +106,11 @@ class FeatureSettingsView:
     pressed = self.pressed_action(state)
     left = 520 if state.sidebar_expanded else 20
     row_top = feature_row_top(state)
-    shell = rl.Rectangle(left - 10, 10, 2160 - left, 1060)
+    shell = rl.Rectangle(left - 10, sy(10), sx(2160) - left, sy(1060))
     draw_rounded_fill(shell, PANEL_BG, radius_px=32)
     draw_rounded_stroke(shell, PANEL_BORDER, radius_px=32)
     draw_rounded_stroke(rl.Rectangle(shell.x + 2, 12, shell.width - 4, 1056), PANEL_INNER_BORDER, radius_px=29)
-    clip.begin_scissor_mode(left - 10, 2, 2160 - left, FEATURE_HEADER_HEIGHT + 20)
+    clip.begin_scissor_mode(left - 10, sy(2), sx(2160) - left, FEATURE_HEADER_HEIGHT + sy(20))
     try:
       draw_settings_header(self.fonts, state.sidebar_expanded, state.title, state.parent_title, back=True)
     finally:
@@ -126,7 +126,7 @@ class FeatureSettingsView:
     page = feature_page_rows(state)
     can_page = drag_x != 0 and feature_scroll(state.scroll, 1 if drag_x < 0 else -1, len(state.rows), page) != state.scroll
     rows_state, pull_x, cover = self._page_frame(state, feature_pull(drag_x, can_page), drag_x != 0)
-    body = rl.Rectangle(left + 25, row_top, 2100 - left, page * FEATURE_ROW_HEIGHT)
+    body = rl.Rectangle(left + 25, row_top, sx(2100) - left, page * FEATURE_ROW_HEIGHT)
     clip.begin_scissor_mode(body.x, body.y, body.width, body.height)
     try:
       if pull_x and can_page:
@@ -162,15 +162,15 @@ class FeatureSettingsView:
           heading = (bool(row.label) and not (row.key or row.page or row.value or row.reason or
                                              row.choices or row.step or row.repair_value or row.actions))
           if value is True and row.available:
-            bounds = rl.Rectangle(left + 28, y + 2, 2098 - left, FEATURE_ROW_HEIGHT - 8)
+            bounds = rl.Rectangle(left + 28, y + sy(2), sx(2098) - left, FEATURE_ROW_HEIGHT - sy(8))
             draw_rounded_fill(bounds, ACTIVE_ROW_BG, radius_px=12)
             draw_rounded_stroke(bounds, ACTIVE_ROW_BORDER, radius_px=12)
-          rl.draw_line(left + 55, y + FEATURE_ROW_HEIGHT - 3, 2094, y + FEATURE_ROW_HEIGHT - 3, ROW_SEPARATOR)
+          rl.draw_line(left + 55, int(y + FEATURE_ROW_HEIGHT - sy(3)), int(sx(2094)), int(y + FEATURE_ROW_HEIGHT - sy(3)), ROW_SEPARATOR)
           if rows_state.page == "sounds:overview" or row.presets and not rows_state.editor:
             self._value_summary(row, y, left)
             continue
           has_control = bool(row.actions or row.page or _confirmation(row) or row.available or value is not None)
-          width = (feature_action_left(row) - 24 if has_control else 2094) - (left + 55)
+          width = (feature_action_left(row) - sx(24) if has_control else sx(2094)) - (left + 55)
           detail = value_text(row) if row.key == "LaneCenteringStrength" else row.value + (" " + row.unit if row.unit and row.value != "Auto" else "")
           if value is not None or (row.available and not row.actions and not row.page and not _confirmation(row) and not row.repair_value):
             detail = ""
@@ -238,15 +238,15 @@ class FeatureSettingsView:
           elif value is not None:
             if row.page:
               button = rl.Rectangle(feature_action_left(row), y + FEATURE_ACTION_MARGIN,
-                                    FEATURE_CONTROL_LEFT - 24 - feature_action_left(row), FEATURE_ROW_HEIGHT - 2 * FEATURE_ACTION_MARGIN)
+                                    FEATURE_CONTROL_LEFT - sx(24) - feature_action_left(row), FEATURE_ROW_HEIGHT - 2 * FEATURE_ACTION_MARGIN)
               active = pressed == FeatureUiAction("open", row)
               draw_rounded_fill(button, CONTROL_PRESSED_BG if active else CONTROL_BG)
               draw_rounded_stroke(button, ACCENT if active else CONTROL_BORDER)
               self._center("Open >", DETAIL_SIZE, button)
-            action = rl.Rectangle(FEATURE_CONTROL_LEFT, y + 18, FEATURE_CONTROL_RIGHT - FEATURE_CONTROL_LEFT, FEATURE_ROW_HEIGHT - 36)
-            self._center("On" if value else "Off", LABEL_SIZE, rl.Rectangle(1760, action.y, 220, action.height),
+            action = rl.Rectangle(FEATURE_CONTROL_LEFT, y + sy(18), FEATURE_CONTROL_RIGHT - FEATURE_CONTROL_LEFT, FEATURE_ROW_HEIGHT - sy(36))
+            self._center("On" if value else "Off", LABEL_SIZE, rl.Rectangle(sx(1760), action.y, sx(220), action.height),
                          TEXT_PRIMARY if row.available else TEXT_MUTED, role=FontRole.NORMAL)
-            draw_aether_toggle(rl.Rectangle(1993, y + FEATURE_ROW_HEIGHT / 2 - 30.5, 113, 61), value,
+            draw_aether_toggle(rl.Rectangle(sx(1993), y + FEATURE_ROW_HEIGHT / 2 - sy(30.5), sx(113), sy(61)), value,
                                available=row.available, seed_id=f"{state.page}:{row.key}")
           elif row.available:
             if row.repair_value:
@@ -265,7 +265,7 @@ class FeatureSettingsView:
                                row.value + (" " + row.unit if row.unit and row.value != "Auto" else ""))
               self._center(self._elide(display_value, FontRole.NORMAL, LABEL_SIZE, action.width - 24), LABEL_SIZE,
                            rl.Rectangle(action.x, y + 12, action.width, FEATURE_BUTTON_TOP - 24), role=FontRole.NORMAL)
-              for x, text in ((1760, "-"), (1940, "+")):
+              for x, text in ((sx(1760), "-"), (sx(1940), "+")):
                 button = rl.Rectangle(x, y + FEATURE_BUTTON_TOP, 155, FEATURE_BUTTON_HEIGHT)
                 active = pressed == FeatureUiAction("change", row, -1 if text == "-" else 1)
                 draw_rounded_fill(button, CONTROL_PRESSED_BG if active else CONTROL_BG)
@@ -292,13 +292,13 @@ class FeatureSettingsView:
     current_page = state.scroll // page + 1
     total_pages = max(1, (len(state.rows) + page - 1) // page)
     self._center(f"{current_page}/{total_pages}", DETAIL_SIZE,
-                 rl.Rectangle(feature_page_counter_left(state), 980, FEATURE_PAGE_COUNTER_WIDTH, 70), TEXT_SECONDARY)
+                 rl.Rectangle(feature_page_counter_left(state), sy(980), FEATURE_PAGE_COUNTER_WIDTH, sy(70)), TEXT_SECONDARY)
 
   def _draw_toolbar(self, state: FeatureSettingsState, left: float, pressed: FeatureUiAction | None) -> None:
     if not state.toolbar:
       return
     top = feature_body_top(state)
-    band = rl.Rectangle(left + 28, top + 8, 2098 - left, FEATURE_ROW_HEIGHT - 16)
+    band = rl.Rectangle(left + 28, top + sy(8), sx(2098) - left, FEATURE_ROW_HEIGHT - sy(16))
     draw_rounded_fill(band, CONTROL_BG, radius_px=16)
     draw_rounded_stroke(band, CONTROL_BORDER, radius_px=16)
     for index, (title, value, bounds) in enumerate(toolbar_rects(state)):
@@ -316,9 +316,9 @@ class FeatureSettingsView:
 
   def _value_summary(self, row, y, left) -> None:
     value = value_text(row)
-    value = self._elide(value, FontRole.SEMI_BOLD, DETAIL_SIZE, (2094 - left - 55) / 2)
+    value = self._elide(value, FontRole.SEMI_BOLD, DETAIL_SIZE, (sx(2094) - left - 55) / 2)
     value_width = self.fonts.measure(value, FontRole.SEMI_BOLD, DETAIL_SIZE).width
-    label_width = 2050 - value_width - 48 - left - 55
+    label_width = sx(2050) - value_width - sx(48) - left - 55
     label = self._elide(row.label, FontRole.NORMAL, LABEL_SIZE, label_width)
     reason = self._elide(row.reason, FontRole.NORMAL, DETAIL_SIZE, label_width) if not row.available else ""
     top, bottom = self.fonts.vertical_ink(label, FontRole.NORMAL, LABEL_SIZE)
@@ -329,8 +329,8 @@ class FeatureSettingsView:
       label_y = y + (FEATURE_ROW_HEIGHT - height) / 2 - top
       self.fonts.draw(reason, FontRole.NORMAL, DETAIL_SIZE, left + 55, label_y + bottom + 12 - detail_top, TEXT_MUTED)
     self.fonts.draw(label, FontRole.NORMAL, LABEL_SIZE, left + 55, label_y, TEXT_PRIMARY if row.available else TEXT_MUTED)
-    for text, role, size, x, color in ((value, FontRole.SEMI_BOLD, DETAIL_SIZE, 2050 - value_width, TEXT_SECONDARY if row.available else TEXT_MUTED),
-                                      (">", FontRole.MEDIUM, DETAIL_SIZE, 2070, TEXT_SECONDARY if row.available else TEXT_MUTED)):
+    for text, role, size, x, color in ((value, FontRole.SEMI_BOLD, DETAIL_SIZE, sx(2050) - value_width, TEXT_SECONDARY if row.available else TEXT_MUTED),
+                                      (">", FontRole.MEDIUM, DETAIL_SIZE, sx(2070), TEXT_SECONDARY if row.available else TEXT_MUTED)):
       top, bottom = self.fonts.vertical_ink(text, role, size)
       self.fonts.draw(text, role, size, x, y + (FEATURE_ROW_HEIGHT - top - bottom) / 2, color)
 
@@ -372,7 +372,7 @@ class FeatureSettingsView:
                     rect.y + rect.height / 2 - (top + bottom) / 2, color)
 
   def _draw_subtitle(self, state: FeatureSettingsState, left: float) -> None:
-    width = 2094 - left - 55
+    width = sx(2094) - left - 55
     size = DETAIL_SIZE
     accent = state.subtitle_accent if state.subtitle.startswith(state.subtitle_accent) else ""
     if accent:

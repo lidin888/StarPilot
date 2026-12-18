@@ -1,7 +1,14 @@
 import datetime
 import html
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+import webbrowser
 from pathlib import Path
 from collections.abc import Callable
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.selfdrive.ui.ui_state import ui_state, live_params
 from openpilot.starpilot.software.preferences import automatic_downloads
@@ -101,6 +108,7 @@ class SoftwareLayout(Widget):
       self._restart_btn,
       self._uninstall_btn,
       button_item(lambda: tr("Error Log"), lambda: tr("VIEW"), callback=self._on_error_log),
+      button_item(lambda: tr("Galaxy Web UI"), lambda: tr("OPEN"), callback=self._on_open_galaxy),
     ], line_separator=True, spacing=0))
 
   def _render(self, rect):
@@ -185,3 +193,31 @@ class SoftwareLayout(Widget):
 
   def _on_select_branch(self, action_guard: Callable[[], bool] | None = None):
     self._options.branch(action_guard or ui_state.is_offroad)
+
+  def _on_open_galaxy(self):
+    port = int(os.getenv("SP_GALAXY_PORT", "8082"))
+    url = f"http://127.0.0.1:{port}/"
+    if not self._galaxy_reachable(port):
+      # PC 上 manager 不托管 galaxy（enabled=not PC），点击时按需拉起；独立会话，
+      # 不随 UI 退出而死。
+      env = dict(os.environ)
+      paths = [str(BASEDIR)] + [str(Path(BASEDIR) / p) for p in
+                                ("opendbc_repo", "msgq_repo", "rednose_repo", "tinygrad_repo", "teleoprtc_repo", "jetlink_repo")]
+      env["PYTHONPATH"] = os.pathsep.join(p for p in (*paths, env.get("PYTHONPATH", "")) if p)
+      subprocess.Popen(
+        [sys.executable, "-m", "openpilot.starpilot.galaxy.managed"],
+        cwd=str(BASEDIR), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+      )
+      for _ in range(40):
+        time.sleep(0.25)
+        if self._galaxy_reachable(port):
+          break
+    webbrowser.open(url)
+
+  @staticmethod
+  def _galaxy_reachable(port: int) -> bool:
+    try:
+      with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1.0):
+        return True
+    except Exception:
+      return False

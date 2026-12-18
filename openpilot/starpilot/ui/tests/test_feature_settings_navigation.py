@@ -310,7 +310,9 @@ class FeatureNavigationTests(unittest.TestCase):
 
   def test_large_root_tile_geometry_and_destination(self):
     state = SettingsState()
-    self.assertEqual(tile_rects(state)[2], (1611, 112, 529, 461))
+    third = tile_rects(state)[2]
+    self.assertEqual(third[:3], (1611, 112, 529))
+    self.assertEqual(third[3], round((1080 - 112 - 10 - 16) / 2))
     actions = []
     controller = SettingsInput(Profile.LARGE, actions.append)
     controller.press(1800, 300, state)

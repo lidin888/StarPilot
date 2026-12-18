@@ -45,6 +45,7 @@ from openpilot.tools.replay.display_clock import BOOT_TIME_SERVICES
 from opendbc.car.gm.values import bolt_pedal_in_drive_requires_low
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, FROGGER_ANGLE_SIBLINGS
 from opendbc.car.structs import car as car_schema
+from openpilot.common.hardware import PC
 from openpilot.starpilot.ui.device_state import DeviceRequest, DeviceState
 from openpilot.starpilot.ui.home_state import DriveStatsData, HomeMode, HomeState
 from openpilot.starpilot.models.jetlink_status import JetlinkStatusFeed
@@ -1097,7 +1098,8 @@ class RuntimeSnapshotAdapter:
     jetlink = "connected" if jetlink_port == "connected" else "plugged" if jetlink_port == "device" else "off"
     gpu_present = bool((device is not None and getattr(device, "chestnutPresent", False) and
                         not getattr(ui, "usb_unknown", False)) or
-                       (jetlink_status.state in ("connected", "connecting", "ready", "active")))
+                       (jetlink_status.state in ("connected", "connecting", "ready", "active")) or
+                       (PC and getattr(ui, "chestnut_present", False)))
     gpu_active = bool(gpu_present and getattr(getattr(ui, "chestnut_state", None), "value", None) == "active")
     home = HomeState(version=DISPLAY_VERSION, commit=_text(params, "GitCommit"),
                      commit_date=_commit_date(_text(params, "GitCommitDate")),

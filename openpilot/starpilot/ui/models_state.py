@@ -60,6 +60,12 @@ def model_page(status: ModelStatus, manager: dict | None = None, page: str = "mo
   elif status.fallback_reason == "selected-load-failed":
     rows += (FeatureRow("", "Fallback", "Bundled driving model", reason="Selected model load or run failed"),)
   progress = _plain(manager.get("progress", "")) if manager and manager.get("downloading") else ""
+  if manager and manager.get("onnxRefreshing"):
+    progress = "Checking online ONNX sources"
+  elif manager and manager.get("onnxBusy") and manager.get("onnxProgress"):
+    progress = _plain(manager["onnxProgress"])
+  elif manager and manager.get("onnxRefreshError"):
+    progress = _plain(f"ONNX refresh failed: {manager['onnxRefreshError']}")
   if manager is None or page == "models":
     return FeatureSettingsState(page="models", title="Driving Model", subtitle=progress or f"{health} - Selections apply at next start",
                                 subtitle_accent="" if progress else health,
@@ -90,6 +96,14 @@ def model_action_allowed(data: dict, action: str, model: dict | None = None, pro
     return False
   if data.get("isOnroad") is not False and action not in ("preferences", "cancel", "active", "download", "download_all", "refresh_manifest"):
     return False
+  if action in ("download_onnx", "compile_onnx", "delete_onnx"):
+    if data.get("onnxBusy") or not model or not model.get("onnx") or not model.get("onnxAvailable"):
+      return False
+    if action == "download_onnx":
+      return not model.get("onnxDownloaded") and not model.get("onnxDownloading") and not model.get("onnxCompiling")
+    if action == "compile_onnx":
+      return bool(model.get("onnxDownloaded") and not model.get("onnxDownloading") and not model.get("onnxCompiling"))
+    return bool(model.get("onnxDownloaded") and not model.get("onnxDownloading") and not model.get("onnxCompiling"))
   if action == "active":
     if profile == "big" and data.get("jetlinkBig") and data.get("isOnroad") is not False:
       return False
@@ -110,7 +124,7 @@ def model_action_allowed(data: dict, action: str, model: dict | None = None, pro
     return True
   if action == "exclusion":
     return model is not None
-  return action == "preferences" or action == "refresh_manifest" and not data.get("downloading")
+  return action == "preferences" or action == "refresh_manifest" and not data.get("downloading") and not data.get("onnxRefreshing")
 
 
 def model_catalog_rows(data: dict, sort_mode: str = "date", profile: str = "", installed_only: bool = False) -> list[dict]:
@@ -151,6 +165,17 @@ def _main_button(data: dict, model: dict, profile: str) -> tuple[str, str, str] 
 
 
 def model_buttons(data: dict, model: dict, profile: str = "") -> tuple[tuple[str, str, str], ...]:
+  if model.get("onnx"):
+    if not model.get("onnxAvailable"):
+      return ()
+    if model.get("onnxCompiling"):
+      return (("Compiling", "", ""),)
+    if model.get("onnxDownloading"):
+      return (("Downloading", "", ""),)
+    if not model.get("onnxDownloaded"):
+      return (("Download ONNX", "download_onnx", ""),)
+    return (("Delete", "delete_onnx", ""),
+            ("Recompile" if model.get("onnxCompiled") else "Compile", "compile_onnx", ""))
   profile = profile or ("big" if model.get("requiresGpu") else "small")
   buttons = []
   if model["value"]:
@@ -186,9 +211,47 @@ def model_row_intent(data: dict, page: str, key: str, index: int) -> tuple[str, 
   return label, action, mid, profile
 
 
+def _rate_text(rate) -> str:
+  try:
+    value = max(0.0, float(rate))
+  except (TypeError, ValueError):
+    return ""
+  if value <= 0:
+    return ""
+  units = ("B/s", "KB/s", "MB/s", "GB/s")
+  unit = 0
+  while value >= 1024 and unit < len(units) - 1:
+    value /= 1024
+    unit += 1
+  return f"{value:.0f} B/s" if unit == 0 else f"{value:.1f} {units[unit]}"
+
+
 def _model_row(data: dict, model: dict, profile: str = "") -> FeatureRow:
   buttons = model_buttons(data, model, profile)
   mid = model["value"]
+  if model.get("onnx"):
+    if model.get("onnxDownloading"):
+      percent = model.get("onnxPercent")
+      speed = _rate_text(model.get("onnxRate"))
+      status = f"Downloading {percent}%" if type(percent) is int and percent >= 0 else "Downloading"
+      if speed:
+        status = f"{status} · {speed}"
+    elif data.get("onnxFailedModel") == model.get("onnxModelId") and data.get("onnxError"):
+      status = "Compile failed" if data.get("onnxFailedOperation") == "compile" else "Download failed"
+    else:
+      status = ("Unavailable" if not model.get("onnxAvailable") else
+                "Compiling" if model.get("onnxCompiling") else
+                "Compiled" if model.get("onnxCompiled") else
+                "Downloaded" if model.get("onnxDownloaded") else "Not downloaded")
+    size = model.get("onnxSize", 0)
+    failed = data.get("onnxError") if data.get("onnxFailedModel") == model.get("onnxModelId") else ""
+    tags = ("ONNX", "Big" if model.get("onnxBig") else "Small", model.get("version", ""), model.get("released", ""),
+            f"{size / 1e6:.0f} MB" if size else "",
+            model.get("onnxProgress", "") or failed or model.get("unavailableReason", ""))
+    return FeatureRow(f"model:{mid}", _name(model), status, reason=", ".join(_plain(t) for t in tags if t),
+                      available=bool(buttons), actions=tuple(
+                        (label, bool(action) and model_action_allowed(data, action, model if mid else None, p))
+                        for label, action, p in buttons))
   main = buttons[-1][0] if buttons else ""
   status = ("Active" if main == "Active" else "Downloading" if main == "Cancel" else
             "" if not mid else "Installed" if model.get("installed") else model.get("unavailableReason") or "Download required")
@@ -244,6 +307,10 @@ def model_request(data: dict, action: str, model_id: str = "", profile: str = ""
     return action, {"allowGpuWithoutGpu": allow_gpu}
   if action == "delete":
     return action, {"model": model_id}
+  if action in ("download_onnx", "compile_onnx", "delete_onnx"):
+    if not model or not model.get("onnx"):
+      return None
+    return action, {"model": model.get("onnxModelId", model_id.split(":", 1)[-1])}
   return action, {}
 
 

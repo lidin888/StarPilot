@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from openpilot.starpilot.ui.raylib import rl
+from openpilot.system.ui.lib.application import gui_app
 
 from openpilot.starpilot.ui import clip
 
@@ -10,7 +11,7 @@ from openpilot.starpilot.ui.home_geometry import outside_rounded_border
 from openpilot.starpilot.ui.presentation import BitmapFonts, FontRole, Profile
 from openpilot.starpilot.ui.settings_assets import SettingsAssets
 from openpilot.starpilot.ui.settings_geometry import ACCENT, constellation, draw_constellation_nodes, draw_hud_background, draw_settings_header
-from openpilot.starpilot.ui.settings_state import compact_menu, Destination, RAIL, TILES, SettingsState, tile_rects
+from openpilot.starpilot.ui.settings_state import compact_menu, Destination, RAIL, TILES, SettingsState, rail_rects, tile_rects
 
 ICON_COLOR = rl.Color(246, 242, 254, 255)
 ICON_SIZE = 128
@@ -79,14 +80,17 @@ class SettingsView:
   def render_rail(self, state: SettingsState, selected: Destination = Destination.STAR) -> None:
     """Draw the shared large navigation rail for a supplied selected panel."""
     width = 500 if state.sidebar_expanded else 0
-    rl.draw_rectangle_rec(rl.Rectangle(0, 0, width, 1080), rl.BLACK)
-    rl.draw_rectangle_rec(rl.Rectangle(0, 0, 2, 1080), rl.Color(139, 92, 246, 55))
-    rl.draw_rectangle_rounded(rl.Rectangle(-40, 501, 90, 160), 0.5, 30, rl.Color(139, 92, 246, 30))
-    tab = rl.Rectangle(-30, 511, 70, 140)
+    height = gui_app.height
+    rl.draw_rectangle_rec(rl.Rectangle(0, 0, width, height), rl.BLACK)
+    rl.draw_rectangle_rec(rl.Rectangle(0, 0, 2, height), rl.Color(139, 92, 246, 55))
+    tab_y = (height - 140) / 2
+    rl.draw_rectangle_rounded(rl.Rectangle(-40, tab_y - 10, 90, 160), 0.5, 30, rl.Color(139, 92, 246, 30))
+    tab = rl.Rectangle(-30, tab_y, 70, 140)
     rl.draw_rectangle_rounded(tab, 0.5, 30, rl.Color(139, 92, 246, 60))
     outside_rounded_border(tab, 0.5, 30, 2, rl.Color(139, 92, 246, 160))
     sign = 1 if state.sidebar_expanded else -1
-    points = (rl.Vector2(20 + sign * 12, 557), rl.Vector2(20 - sign * 12, 581), rl.Vector2(20 + sign * 12, 605))
+    center_y = tab_y + 70
+    points = (rl.Vector2(20 + sign * 12, center_y - 24), rl.Vector2(20 - sign * 12, center_y), rl.Vector2(20 + sign * 12, center_y + 24))
     for color, thickness in ((rl.Color(255, 255, 255, 35), 7), (rl.WHITE, 2.8)):
       rl.draw_line_ex(points[0], points[1], thickness, color)
       rl.draw_line_ex(points[1], points[2], thickness, color)
@@ -95,9 +99,11 @@ class SettingsView:
     rl.draw_rectangle_rounded(rl.Rectangle(150, 60, 200, 200), 1, 20, rl.Color(41, 41, 41, 255))
     texture = self.assets.image("icons/backspace.png", 70, 70)
     rl.draw_texture_pro(texture, rl.Rectangle(0, 0, 70, 70), rl.Rectangle(215, 125, 70, 70), rl.Vector2(0, 0), 0, rl.WHITE)
-    for index, (destination, text) in enumerate(RAIL):
-      size = self.fonts.measure(text, FontRole.MEDIUM, 65)
-      self.fonts.draw(text, FontRole.MEDIUM, 65, round(400 - size.width), round(300 + index * 110 + (110 - size.height) / 2),
+    for (destination, text), (x, y, button_width, button_height) in zip(RAIL, rail_rects(state), strict=True):
+      font_size = min(65, max(40, round(button_height * 0.62)))
+      size = self.fonts.measure(text, FontRole.MEDIUM, font_size)
+      self.fonts.draw(text, FontRole.MEDIUM, font_size, round(x + button_width - size.width),
+                      round(y + (button_height - size.height) / 2),
                       rl.WHITE if destination == selected else rl.Color(128, 128, 128, 255))
 
   def _compact(self, state: SettingsState):

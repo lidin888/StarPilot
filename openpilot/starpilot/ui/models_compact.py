@@ -142,6 +142,25 @@ class ModelsCompact:
     rows = model_catalog_rows(data, page.sort_mode, profile, installed_only=bool(profile))
     def make_card(model):
       mid = model["value"]
+      if model.get("onnx"):
+        onnx_tags = ["ONNX", "big" if model.get("onnxBig") else "small"]
+        if not model.get("onnxAvailable"):
+          onnx_tags.append(model.get("unavailableReason", "onnx unavailable"))
+        elif model.get("onnxCompiling"):
+          onnx_tags.append("compiling")
+        elif model.get("onnxDownloading"):
+          onnx_tags.append(model.get("onnxProgress") or "downloading")
+        elif model.get("onnxCompiled"):
+          onnx_tags.append("compiled")
+        elif model.get("onnxDownloaded"):
+          onnx_tags.append("ONNX downloaded")
+        else:
+          onnx_tags.append("download ONNX required")
+        return self._button(model.get("label", mid), " · ".join(onnx_tags),
+                            lambda m=mid: self.open("details", model_id=m),
+                            bool(model_action_allowed(data, "download_onnx", model, profile) or
+                                 model_action_allowed(data, "compile_onnx", model, profile) or
+                                 model_action_allowed(data, "delete_onnx", model, profile)))
       tags = ["runs over jetlink" if jetlink else "installed" if model.get("installed") else
               model.get("unavailableReason", "download required")]
       if model.get("blacklisted"):
@@ -168,10 +187,32 @@ class ModelsCompact:
     if model is None:
       return [_grey_card("model unavailable", "return to the catalog")]
     label, mid = model.get("label", page.model_id), page.model_id
-    cards = [_grey_card(label.lower(), ("chestnut · external gpu" if model.get("requiresGpu") else "small · on-device")),
+    if model.get("onnx"):
+      subtitle = "big · local migraphx" if model.get("onnxBig") else "small · local migraphx"
+    elif model.get("local") and model.get("requiresGpu"):
+      subtitle = "big · local migraphx"
+    else:
+      subtitle = "chestnut · external gpu" if model.get("requiresGpu") else "small · on-device"
+    cards = [_grey_card(label.lower(), subtitle),
              _grey_card("model details", f"{mid} · version {model.get('version', '?')} · {model.get('released', '')}".lower())]
     if model.get("unavailableReason"):
       cards.append(_grey_card("availability", model["unavailableReason"].lower()))
+    if model.get("onnx"):
+      if not model.get("onnxAvailable"):
+        cards.append(_grey_card("onnx source", "not available online"))
+      elif not model.get("onnxDownloaded"):
+        cards.append(self._button("download ONNX", f"{model.get('onnxSize', 0) / 1e6:.0f} MB".strip(),
+                                  lambda: self._action(page, "download_onnx", mid),
+                                  model_action_allowed(data, "download_onnx", model, "small")))
+      else:
+        cards.append(self._button("delete ONNX", "remove downloaded source",
+                                  lambda: self._action(page, "delete_onnx", mid),
+                                  model_action_allowed(data, "delete_onnx", model, "small")))
+        cards.append(self._button("compile" if not model.get("onnxCompiled") else "recompile",
+                                  "migraphx (supercombo) or tinygrad (split)",
+                                  lambda: self._action(page, "compile_onnx", mid),
+                                  model_action_allowed(data, "compile_onnx", model, "small")))
+      return cards
     if model.get("communityFavorite"):
       cards.append(_grey_card("community favorite", "from the model catalog"))
     favorite = bool(model.get("userFavorite"))
@@ -206,10 +247,16 @@ class ModelsCompact:
     if request is None:
       gui_app.push_widget(BigDialog("action unavailable", "Turn off the vehicle, then refresh the model list and try again."))
       return
-    if not confirmed and (action == "delete" or needs_gpu):
-      question = f"delete {model.get('label', model_id)}?" if action == "delete" and model else "download gpu models? an external gpu is needed to run them"
+    if not confirmed and (action in ("delete", "delete_onnx") or action == "compile_onnx" or needs_gpu):
+      if action in ("delete", "delete_onnx") and model:
+        question = f"delete {model.get('label', model_id)}?"
+      elif action == "compile_onnx":
+        question = f"compile {model.get('label', model_id) if model else model_id}? this can take several minutes"
+      else:
+        question = "download gpu models? an external gpu is needed to run them"
       gui_app.push_widget(BigConfirmationDialog(question.lower(), gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64),
-                                                lambda: self._action(page, action, model_id, profile, True), red=action == "delete"))
+                                                lambda: self._action(page, action, model_id, profile, True),
+                                                red=action in ("delete", "delete_onnx")))
       return
     try:
       result = self.session.model_manager_action(*request)

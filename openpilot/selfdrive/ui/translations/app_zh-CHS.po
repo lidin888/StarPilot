@@ -4280,7 +4280,7 @@ msgstr "拖动组件即可放置。其后是所选场景下 comma 自身的屏�
 
 #: openpilot/starpilot/galaxy/web/js/onroad-layout-template.js
 msgid "Drag ⠿ to reorder. The top row is in front, and alerts stay above all widgets."
-msgstr "拖动 ⠿ 可重新排序。最上面一行位于最前，警报始终在所有组件之上。"
+msgstr "拖动 ≡ 可重新排序。最上面一行位于最前，警报始终在所有组件之上。"
 
 #: openpilot/starpilot/galaxy/web/js/vasm.js
 msgid "Draw 3–32 vertices around at least one window. Regions cannot cross or leave the frame."
@@ -23885,4 +23885,537 @@ msgstr "{}{} 份报告 · {}{} 已存储"
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 已订阅"
+
+msgid "P-Gear Button Power Off"
+msgstr "P挡按键关机"
+
+msgid "Some vehicles (e.g. Toyota) report only the distance button; others use Cancel. Works only while parked. Off by default."
+msgstr "部分车型（如丰田）只有车距键，其它品牌用取消键。仅驻车时生效，默认关闭。"
+
+msgid "Record Camera Video"
+msgstr "录制摄像头视频"
+
+#: openpilot/selfdrive/ui/widgets/pairing_dialog.py
+msgid "Comma Connect"
+msgstr "comma 连接"
+
+#: openpilot/selfdrive/ui/widgets/exp_mode_button.py
+msgid "END TO END ON"
+msgstr "端到端已开启"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Welcome to StarPilot"
+msgstr "欢迎使用 StarPilot"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Let's review the functionality and limitations of StarPilot before getting started."
+msgstr "开始前，让我们先了解 StarPilot 的功能和限制。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Improve Driver Monitoring"
+msgstr "改进驾驶员监控"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Congratulations! You have completed StarPilot training."
+msgstr "恭喜！您已完成 StarPilot 培训。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Begin Training"
+msgstr "开始培训"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This guide can be replayed at any time from the device settings."
+msgstr "可随时在设备设置中重播本指南。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "See the StarPilot wiki for features and supported vehicles."
+msgstr "功能和支持的车型请参阅 StarPilot 维基。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Finish Training"
+msgstr "完成培训"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "What is StarPilot?"
+msgstr "什么是 StarPilot？"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Before we continue, please confirm the following:"
+msgstr "继续之前，请确认以下事项："
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The Driving Path"
+msgstr "行驶路径"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the driving path to continue"
+msgstr "点击行驶路径以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The Lead Car Indicator"
+msgstr "前车指示器"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to engage and control StarPilot"
+msgstr "如何启用和控制 StarPilot"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Engage StarPilot"
+msgstr "启用 StarPilot"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap “SET” in the image to continue"
+msgstr "点击图中的“SET”以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Driver Monitoring"
+msgstr "驾驶员监控"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the driver to continue"
+msgstr "点击驾驶员以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Distracted Driving"
+msgstr "分心驾驶"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the alert to continue"
+msgstr "点击警报以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Adjust the Max Speed"
+msgstr "调整最高速度"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the max speed to continue"
+msgstr "点击最高速度以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to change lanes with StarPilot"
+msgstr "如何使用 StarPilot 变道"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Perform Lane Change"
+msgstr "执行变道"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the steering wheel to continue"
+msgstr "点击方向盘以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "How to disengage StarPilot"
+msgstr "如何退出 StarPilot"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Limited Features"
+msgstr "功能限制"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Disengage StarPilot"
+msgstr "退出 StarPilot"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the brake pedal to continue"
+msgstr "点击刹车踏板以继续"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Let's review. StarPilot can:"
+msgstr "回顾一下。StarPilot 可以："
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot cannot:"
+msgstr "StarPilot 不能："
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Help improve driver monitoring by including your driving data in the training data set."
+msgstr "将您的驾驶数据纳入训练数据集，帮助改进驾驶员监控。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Your preference can be changed at any time in Settings. Would you like to share your data?"
+msgstr "可随时在设置中更改偏好。是否愿意分享您的数据？"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot is an advanced driver assistance system."
+msgstr "StarPilot 是一套高级驾驶辅助系统。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will keep my eyes on the road."
+msgstr "我会时刻注视道路。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will be ready to take over at any time."
+msgstr "我会随时准备接管。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "I will keep control of my vehicle."
+msgstr "我会始终保持对车辆的控制。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot uses the road-facing camera to plan the best path to drive."
+msgstr "StarPilot 使用前视摄像头规划最佳行驶路径。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Alongside this path, lane lines are displayed in white and road edges are displayed in red."
+msgstr "该路径旁以白色显示车道线，以红色显示道路边缘。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Press + or - on your cruise control inputs to adjust the max speed shown in the upper left corner."
+msgstr "按定速巡航的 + 或 - 调整左上角显示的最高速度。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This is only a maximum, not a set speed. StarPilot may drive slower for curves, the road scene, red lights, and stop signs."
+msgstr "这只是最高速度，不是设定速度。StarPilot 可能因弯道、路况、红灯和停车标志而减速。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Press the brake pedal to disengage speed control. Take over steering as needed."
+msgstr "踩刹车踏板可退出速度控制。必要时请接管转向。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Keep in mind that StarPilot will not recognize certain scenarios including construction zones, close cut-ins, or pedestrians."
+msgstr "请注意，StarPilot 无法识别施工区、近距离加塞或行人等某些场景。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "You must stay alert and be ready to retake control of the vehicle at all times."
+msgstr "您必须时刻保持警惕，准备随时接管车辆。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Read more at docs.comma.ai/limitations."
+msgstr "更多信息请参阅 docs.comma.ai/limitations。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Determine a path to drive."
+msgstr "规划行驶路径。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Maintain a maximum speed."
+msgstr "保持最高速度。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Maintain a safe distance from a lead car."
+msgstr "与前车保持安全距离。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Change lanes with driver assistance."
+msgstr "在驾驶员辅助下变道。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Replace your attention or readiness to take over."
+msgstr "替代您的注意力或接管准备。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "See other cars during a lane change."
+msgstr "在变道时观察其他车辆。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Avoid construction barriers, cones, or pedestrians."
+msgstr "避开施工围栏、锥桶或行人。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "React to unsafe situations like close vehicle cut-ins or road hazards."
+msgstr "对近距离加塞或道路危险等不安全情况作出反应。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "A driver assistance system is not a self-driving car."
+msgstr "驾驶辅助系统不是自动驾驶汽车。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "This means StarPilot is designed to work with you, not without you."
+msgstr "这意味着 StarPilot 旨在与您协同工作，而非脱离您。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Your attention is required at all times to drive with StarPilot."
+msgstr "使用 StarPilot 驾驶时，您必须时刻保持注意力。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The lead car indicator is displayed as a triangle under the lead car."
+msgstr "前车指示器显示在前车下方的三角形。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot can detect 2 cars simultaneously. The second triangle will appear when a cut-in is detected."
+msgstr "StarPilot 可同时检测 2 辆车。检测到加塞时会出现第二个三角形。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If no triangle is present, your car may be using its stock ACC system, and some StarPilot features may not be available."
+msgstr "如果没有三角形，您的车辆可能正在使用原厂 ACC 系统，部分 StarPilot 功能可能不可用。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot is controlled using your car's cruise control inputs."
+msgstr "StarPilot 通过车辆的定速巡航按键控制。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "These are usually located on the steering wheel or on a control lever near the steering column."
+msgstr "这些按键通常位于方向盘上或转向柱附近的控制杆上。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "When you are ready to engage StarPilot at a comfortable speed, engage the cruise control system and press “SET” to begin."
+msgstr "准备以舒适速度启用 StarPilot 时，请开启定速巡航并按下“SET”开始。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "A green border shows combined control while cruising. An orange border can show why StarPilot is slowing."
+msgstr "巡航时绿色边框表示组合控制。橙色边框可显示 StarPilot 减速的原因。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "StarPilot monitors your awareness through the device's driver-facing camera."
+msgstr "StarPilot 通过设备面向驾驶员的摄像头监控您的注意力。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If StarPilot senses that your eyes aren't on the road, the system will go through a series of alerts and actions."
+msgstr "如果 StarPilot 感应到您的视线离开道路，系统会逐步发出警报并采取行动。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "You must pay attention at all times."
+msgstr "您必须时刻保持注意。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If you are distracted, StarPilot will show alerts of increasing severity, and you will be locked out from engaging."
+msgstr "如果您分心，StarPilot 会发出逐步升级的警报，并将锁定不允许启用。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "When StarPilot controls speed, it can slow the car as alerts escalate."
+msgstr "当 StarPilot 控制速度时，随着警报升级可减速。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If you are traveling above 20 mph (32 km/h), StarPilot can perform a lane change."
+msgstr "当车速超过 20 mph（32 km/h）时，StarPilot 可执行变道。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Keep in mind that it is not capable of checking if a lane change is safe. This is your job."
+msgstr "请注意，它无法检查变道是否安全。这是您的职责。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Once initiated, StarPilot will change lanes regardless if another vehicle is present."
+msgstr "一旦发起，无论是否有其他车辆，StarPilot 都会变道。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "With StarPilot engaged, turn on your signal and check your surroundings."
+msgstr "启用 StarPilot 后，打开转向灯并观察周围情况。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "When it's safe, gently nudge the steering wheel towards your desired lane."
+msgstr "安全时，将方向盘轻轻推向目标车道。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "The sequence of turn signal and wheel nudge will prompt StarPilot to change lanes."
+msgstr "转向灯与方向盘轻推的组合将会提示 StarPilot 变道。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "While StarPilot is engaged, you may keep your hands on the wheel to override steering controls."
+msgstr "StarPilot 启用时，您可以将手放在方向盘上以覆盖转向控制。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "If Always-On Lateral is armed, steering assist can continue after braking. Use the steering assist control to turn it off."
+msgstr "如果已启用“始终横向辅助”，刹车后转向辅助仍可继续。使用转向辅助控件将其关闭。"
+
+#: openpilot/selfdrive/ui/layouts/training_guide.py
+msgid "Tap the lead car indicator"
+msgstr "点击前车指示器"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Record camera video while driving. Disable to save disk space and CPU (rlogs and qlogs are still recorded)."
+msgstr "行车时录制摄像头视频。关闭可节省磁盘空间和 CPU（rlog 和 qlog 仍会录制）。"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Back up conflicting local files, install the update and restart?"
+msgstr "备份冲突的本地文件，安装更新并重启？"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Automatic Updates"
+msgstr "自动更新"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Download and install while parked. Restarts automatically."
+msgstr "驻车时下载并安装。自动重启。"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Back up conflicting files"
+msgstr "备份冲突文件"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "UPDATE ANYWAY"
+msgstr "仍然更新"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "Restart device"
+msgstr "重启设备"
+
+#: openpilot/selfdrive/ui/layouts/settings/software.py
+msgid "RESTART"
+msgstr "重启"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "End to End"
+msgstr "端到端"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Radar Donor Type"
+msgstr "雷达供体类型"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Model S pre-facelift"
+msgstr "Model S 改款前"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Model S facelift"
+msgstr "Model S 改款后"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Model X"
+msgstr "Model X"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Radar Donor EPAS Type"
+msgstr "雷达供体 EPAS 类型"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Radar Donor VIN"
+msgstr "雷达供体 VIN"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Read Radar VIN"
+msgstr "读取雷达 VIN"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "READ"
+msgstr "读取"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Ignore Radar Hardware Fault"
+msgstr "忽略雷达硬件故障"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Reading"
+msgstr "读取中"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Saved: applies after restart"
+msgstr "已保存：重启后生效"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Disengage first"
+msgstr "请先退出控制"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Shift to Park to read"
+msgstr "挂入 P 挡以读取"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "No answer from the radar"
+msgstr "雷达无响应"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Read failed"
+msgstr "读取失败"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Waiting for the next car start"
+msgstr "等待下次车辆启动"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Requested"
+msgstr "已请求"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "17 letters and digits. Leave empty for a radar from this car."
+msgstr "17 位字母和数字。留空则使用本车雷达。"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "That is not a VIN. Enter 17 letters and digits, or leave it empty."
+msgstr "这不是有效的 VIN。请输入 17 位字母和数字，或留空。"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Turn the car off to change the donor VIN."
+msgstr "请关闭车辆以更改供体 VIN。"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Read the VIN stored in the radar? Keep the car on and parked; engaging stops the read."
+msgstr "读取雷达中存储的 VIN？请保持车辆开启并驻车；启用会中断读取。"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Read"
+msgstr "读取"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Waiting for gateway"
+msgstr "等待网关"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Fault"
+msgstr "故障"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Frozen"
+msgstr "冻结"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "CAN error"
+msgstr "CAN 错误"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Rejected"
+msgstr "已拒绝"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "SGU fault"
+msgstr "SGU 故障"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "No tracks"
+msgstr "无目标轨迹"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Live Radar"
+msgstr "实时雷达"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Read-only. openpilot keeps running."
+msgstr "只读。openpilot 继续运行。"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Align"
+msgstr "对齐"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "All tracks"
+msgstr "所有轨迹"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Alignment area"
+msgstr "对齐区域"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "No radar tracks"
+msgstr "无雷达轨迹"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "No tracks in the alignment area"
+msgstr "对齐区域内无轨迹"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Rejects"
+msgstr "拒绝数"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Car config"
+msgstr "车辆配置"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Lamps"
+msgstr "指示灯"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "HW fault"
+msgstr "硬件故障"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Sensor dirty"
+msgstr "传感器脏污"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Tracks"
+msgstr "轨迹"
+
+#: openpilot/starpilot/ui/translation_strings.py
+msgid "Age"
+msgstr "年龄"
 

@@ -99,10 +99,29 @@ class SettingsAction:
   destination: DestinationAvailability | None = None
 
 
+def _canvas_size() -> tuple[int, int]:
+  from openpilot.system.ui.lib.application import gui_app
+  return int(gui_app.width), int(gui_app.height)
+
+
+def rail_rects(state: SettingsState) -> tuple[tuple[int, int, int, int], ...]:
+  _, height = _canvas_size()
+  top, bottom = 300, 10
+  button_height = min(110.0, (height - top - bottom) / len(RAIL))
+  return tuple((50, round(top + index * button_height), 350, round(button_height)) for index in range(len(RAIL)))
+
+
 def tile_rects(state: SettingsState) -> tuple[tuple[int, int, int, int], ...]:
-  x, width = (520.0, 1620.0) if state.sidebar_expanded else (20.0, 2120.0)
-  tile_width = (width - 32) / 3
-  return tuple((round(x + column * (tile_width + 16)), 112 + row * 477, round(tile_width), 461)
+  """Three-column hub grid fitted to the actual panel rect (StarPilot-DEV style)."""
+  canvas_width, canvas_height = _canvas_size()
+  left = 520 if state.sidebar_expanded else 20
+  right, top, bottom, gap = 20, 112, 10, 16
+  grid_width = canvas_width - left - right
+  grid_height = canvas_height - top - bottom
+  tile_width = (grid_width - gap * 2) / 3
+  tile_height = (grid_height - gap) / 2
+  return tuple((round(left + column * (tile_width + gap)), round(top + row * (tile_height + gap)),
+                round(tile_width), round(tile_height))
                for row in range(2) for column in range(3))
 
 
@@ -123,20 +142,22 @@ class SettingsInput:
     def inside(rect):
       rx, ry, width, height = rect
       return rx <= x <= rx + width and ry <= y <= ry + height
-    if not (0 <= x < self.profile.size[0] and 0 <= y < self.profile.size[1]):
+    canvas_width, canvas_height = _canvas_size()
+    if not (0 <= x < canvas_width and 0 <= y < canvas_height):
       return None
     if self.profile == Profile.COMPACT:
       for index, (destination, _, _, _, _) in enumerate(compact_menu(state)):
         if inside((20 + 422 * index + state.compact_scroll_x, state.compact_y + 30, 402, 180)):
           return destination
       return None
-    if inside((0, 511, 40, 140)):
+    _, canvas_height = _canvas_size()
+    if inside((0, round((canvas_height - 140) / 2), 40, 140)):
       return "collapse"
     if state.sidebar_expanded:
       if inside((150, 60, 200, 200)):
         return "close"
-      for index, (destination, _) in enumerate(RAIL):
-        if inside((50, 300 + index * 110, 350, 110)):
+      for (destination, _), rect in zip(RAIL, rail_rects(state), strict=True):
+        if inside(rect):
           return destination
     if self.selected() == Destination.STAR:
       if (not state.sidebar_expanded and 20 <= x < 20 + FEATURE_BACK_WIDTH and

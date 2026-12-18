@@ -1438,9 +1438,12 @@ class StarShellSession(TeslaSpeedActions, ModelSettingsRuntime):
         if external or network:
           self.view.settings.render_rail(snapshot.settings, selected=snapshot.selected)
         if self.notice and time.monotonic() < self.notice_until:
-          rl.draw_rectangle(0, self.profile.size[1] - 42, self.profile.size[0], 42, rl.Color(0, 0, 0, 220))
+          # Draw against the real canvas height: the large design height (1080) puts this bar
+          # below a resized desktop window, hiding action feedback.
+          notice_height, notice_width = gui_app.height, gui_app.width
+          rl.draw_rectangle(0, notice_height - 42, notice_width, 42, rl.Color(0, 0, 0, 220))
           self.fonts.draw(self.notice[:65], FontRole.MEDIUM, 23 if self.profile == Profile.COMPACT else 27,
-                          12, self.profile.size[1] - 37)
+                          12, notice_height - 37)
 
   def _unavailable(self, label: str) -> None:
     self.notice = f"Unavailable: {label}"

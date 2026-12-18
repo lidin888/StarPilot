@@ -52,6 +52,8 @@ class TogglesLayoutMici(PagedActions):
                                  initial_state=ui_state.params.get_bool("RecordAudio"), toggle_callback=self._on_record_audio,
                                  description="Record microphone audio while driving.\n" +
                                              "Audio is included in dashcam videos in comma connect.")
+    record_video = BigParamControl("record camera video", "RecordCameraVideo",
+                                   description="Record camera video while driving. Disable to save disk space and CPU.")
     enable_openpilot = BigParamControl("enable openpilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
                                        description="Enable to use openpilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
@@ -67,6 +69,7 @@ class TogglesLayoutMici(PagedActions):
       self._rhd_toggle,
       record_front,
       record_mic,
+      record_video,
       enable_openpilot,
     ])
 

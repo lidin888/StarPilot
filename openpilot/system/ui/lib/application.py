@@ -35,7 +35,7 @@ MOUSE_THREAD_RATE = 140  # touch controller runs at 140Hz
 MAX_TOUCH_SLOTS = 2
 TOUCH_HISTORY_TIMEOUT = 3.0  # Seconds before touch points fade out
 
-BIG_UI = os.getenv("BIG", "0") == "1"
+BIG_UI = PC or os.getenv("BIG", "0") == "1"
 ENABLE_VSYNC = os.getenv("ENABLE_VSYNC", "0") == "1"
 SHOW_FPS = os.getenv("SHOW_FPS") == "1"
 SHOW_TOUCHES = os.getenv("SHOW_TOUCHES") == "1"
@@ -265,6 +265,19 @@ class GuiApplication:
     self._font_chars: set[str] = set()
     self._width = width if width is not None else GuiApplication._default_width()
     self._height = height if height is not None else GuiApplication._default_height()
+
+    self._monitor_width = 0
+    self._monitor_height = 0
+    if PC:
+      self._monitor_width, self._monitor_height = self._monitor_size()
+      # X11/GTK decorations add a frame around the Raylib client. Keep the client
+      # inside the monitor so the titlebar close button and the canvas stay visible.
+      if width is None and os.getenv("UI_WIDTH") is None:
+        self._width = min(self._width, max(1, self._monitor_width - 28))
+      if height is None and os.getenv("UI_HEIGHT") is None:
+        self._height = min(self._height, max(1, self._monitor_height - 110))
+      self._width += self._width % 2
+      self._height += self._height % 2
 
     if PC and os.getenv("SCALE") is None:
       self._scale = self._calculate_auto_scale()
@@ -1098,13 +1111,19 @@ class GuiApplication:
     print(f"{green}Average frame time: {avg_frame_time:.2f} ms ({1000/avg_frame_time:.1f} FPS){reset}")
     sys.exit(0)
 
-  def _calculate_auto_scale(self) -> float:
-     # Create temporary window to query monitor info
+  def _monitor_size(self) -> tuple[int, int]:
+    # Create a temporary window to query monitor info.
     rl.init_window(1, 1, "")
     if not rl.is_window_ready():
       raise RuntimeError("Desktop UI window could not open; check the active monitor/display session")
-    w, h = rl.get_monitor_width(0), rl.get_monitor_height(0)
+    size = rl.get_monitor_width(0), rl.get_monitor_height(0)
     rl.close_window()
+    return size
+
+  def _calculate_auto_scale(self) -> float:
+    w, h = self._monitor_width, self._monitor_height
+    if w == 0 or h == 0:
+      w, h = self._monitor_size()
 
     if w == 0 or h == 0 or (w >= self._width and h >= self._height):
       return 1.0
@@ -1114,10 +1133,15 @@ class GuiApplication:
 
   @staticmethod
   def _default_width() -> int:
+    if PC:
+      # Desktop: default to a 1920x1080 large UI (matches common PC monitors); overridable via UI_WIDTH/UI_HEIGHT.
+      return int(os.getenv("UI_WIDTH", "1920" if GuiApplication.big_ui() else "536"))
     return 2160 if GuiApplication.big_ui() else 536
 
   @staticmethod
   def _default_height() -> int:
+    if PC:
+      return int(os.getenv("UI_HEIGHT", "1080" if GuiApplication.big_ui() else "240"))
     return 1080 if GuiApplication.big_ui() else 240
 
   @staticmethod
@@ -1125,7 +1149,8 @@ class GuiApplication:
     from openpilot.tools.replay.display_clock import DisplayClockReader
     if DisplayClockReader.enabled():
       return BIG_UI
-    return HARDWARE.get_device_type() in ('tici', 'tizi') or BIG_UI
+    # PC (desktop) always uses the large UI; no environment variable needed.
+    return PC or HARDWARE.get_device_type() in ('tici', 'tizi') or BIG_UI
 
 
 gui_app = GuiApplication()

@@ -17,7 +17,7 @@ from openpilot.system.ui.lib.multilang import multilang, tr, tr_noop
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog, alert_dialog
 from openpilot.system.ui.widgets.html_render import HtmlModal
-from openpilot.system.ui.widgets.list_view import text_item, button_item, dual_button_item
+from openpilot.system.ui.widgets.list_view import text_item, button_item, dual_button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -28,6 +28,7 @@ DESCRIPTIONS = {
   'reset_driver_monitoring': tr_noop("Clears the saved driver monitoring wheel-side calibration."),
   'reset_calibration': tr_noop("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."),
   'review_guide': tr_noop("Review the rules, features, and limitations of openpilot"),
+  'park_gear_shutdown': tr_noop("Some vehicles (e.g. Toyota) report only the distance button; others use Cancel. Works only while parked. Off by default."),
 }
 
 
@@ -59,6 +60,14 @@ class DeviceLayout(Widget):
     self._power_off_btn = dual_button_item(lambda: tr("Reboot"), lambda: tr("Power Off"),
                                            left_callback=self._reboot_prompt, right_callback=self._power_off_prompt)
 
+    # P 挡按键关机，默认关闭：P 挡 + 静止时按取消键/车距键直接关机
+    self._park_shutdown_toggle = toggle_item(
+      lambda: tr("P-Gear Button Power Off"),
+      description=lambda: tr(DESCRIPTIONS['park_gear_shutdown']),
+      initial_state=self._params.get_bool("ParkGearShutdownButton"),
+      callback=lambda on: self._params.put_bool_nonblocking("ParkGearShutdownButton", bool(on)),
+    )
+
     items = [
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
@@ -72,6 +81,7 @@ class DeviceLayout(Widget):
                   self._on_review_training_guide, enabled=ui_state.is_offroad),
       button_item(lambda: tr("Regulatory"), lambda: tr("VIEW"), callback=self._on_regulatory, enabled=ui_state.is_offroad),
       button_item(lambda: tr("Change Language"), lambda: tr("CHANGE"), callback=self._show_language_dialog),
+      self._park_shutdown_toggle,
       self._power_off_btn,
     ]
     return items

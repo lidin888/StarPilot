@@ -3,6 +3,7 @@ import re
 import time
 from typing import NamedTuple
 
+from openpilot.common.hardware import PC
 from openpilot.starpilot.ui.raylib import rl
 
 from openpilot.starpilot.models.catalog import BUNDLED_CURRENT, model_entries
@@ -149,7 +150,7 @@ def gpu_inputs(ui) -> tuple[str | None, bool]:
   """(UIState.chestnut_state's value, a Chestnut is fitted) for big_model_card."""
   if getattr(ui, 'projection_read_only', False):
     ui._update_chestnut_state()
-  return ui.chestnut_state.value, bool(ui.sm["deviceState"].chestnutPresent)
+  return ui.chestnut_state.value, bool(ui.sm["deviceState"].chestnutPresent) or (PC and getattr(ui, "chestnut_present", False))
 
 
 class JetlinkStatusWidget:

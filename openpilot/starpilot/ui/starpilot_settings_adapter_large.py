@@ -9,7 +9,7 @@ from openpilot.starpilot.ui.raylib import rl
 from openpilot.selfdrive.ui.layouts.settings.initial_cruise_speed import InitialCruiseSpeedControl
 from openpilot.starpilot.ui.clip import placed_at
 from openpilot.starpilot.ui.feature_settings import FeatureSettingsView
-from openpilot.starpilot.ui.feature_settings_state import FeatureInput, FeatureRow, FeatureSettingsState, feature_scroll, value_editor_state, value_request
+from openpilot.starpilot.ui.feature_settings_state import FeatureInput, FeatureRow, FeatureSettingsState, sx, sy, feature_scroll, value_editor_state, value_request
 from openpilot.system.ui.lib.application import gui_app, MouseEvent, MousePos
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.wifi_manager import SecurityType, normalize_ssid
@@ -65,17 +65,17 @@ class StarPilotSettingsAdapterLarge(Widget):
 
   def render(self, rect=None):
     if rect is not None:
-      self.sidebar_expanded = rect.width < 2000
+      self.sidebar_expanded = rect.width < sx(2000)
       left = 520 if self.sidebar_expanded else 20
-      self.origin = (rect.x - left - 30, rect.y - 25)
-      rect = rl.Rectangle(self.origin[0] + left, self.origin[1] + 10, 2140 - left, 1060)
+      self.origin = (rect.x - left - sx(30), rect.y - sy(25))
+      rect = rl.Rectangle(self.origin[0] + left, self.origin[1] + sy(10), sx(2140) - left, sy(1060))
     return super().render(rect)
 
   @property
   def _hit_rect(self):
     rect = self.rect
     if self.sidebar_expanded:
-      rect = rl.Rectangle(self.origin[0], rect.y, 2140, rect.height)
+      rect = rl.Rectangle(self.origin[0], rect.y, sx(2140), rect.height)
     return rect if self._parent_rect is None else rl.get_collision_rec(rect, self._parent_rect)
 
   def _update_state(self):
@@ -166,7 +166,7 @@ class StarPilotSettingsAdapterLarge(Widget):
     return value_editor_state(state, self.edit_key)
 
   def _render(self, rect):
-    with placed_at(rl.Rectangle(*self.origin, 2160, 1080)):
+    with placed_at(rl.Rectangle(*self.origin, sx(2160), sy(1080))):
       self.view.render(self.snapshot(), self.input.drag_x)
 
   def _position(self, pos: MousePos) -> tuple[float, float]:

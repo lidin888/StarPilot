@@ -124,8 +124,9 @@ def elide_text(fonts, text: str, role: FontRole, size: float, width: float) -> s
 
 
 def draw_settings_header(fonts, sidebar_expanded: bool, title: str, parent: str = "", *, back: bool = False) -> None:
+  from openpilot.system.ui.lib.application import gui_app
   left = 520 if sidebar_expanded else 20
-  rect = rl.Rectangle(left, 12, 2140 - left, FEATURE_HEADER_HEIGHT)
+  rect = rl.Rectangle(left, 12, gui_app.width - 20 - left, FEATURE_HEADER_HEIGHT)
   draw_hud_background(rect, ACCENT)
   nodes, edges = constellation("settings-header", rect)
   draw_constellation_nodes(nodes, edges, rect, ACCENT, 1.0)
@@ -136,7 +137,7 @@ def draw_settings_header(fonts, sidebar_expanded: bool, title: str, parent: str 
     segments.append(("< Back", left + 28, TEXT_PRIMARY))
     rl.draw_line(left + FEATURE_BACK_WIDTH, 32, left + FEATURE_BACK_WIDTH, 80, CONTROL_BORDER)
     x = left + FEATURE_BACK_WIDTH + 28
-  available = 2110 - x
+  available = gui_app.width - 50 - x
   title = elide_text(fonts, title, role, size, available)
   separator = " > "
   parent_width = available - fonts.measure(title + separator, role, size).width
