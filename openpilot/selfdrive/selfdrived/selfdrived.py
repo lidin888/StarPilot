@@ -70,7 +70,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 
 from openpilot.starpilot.car.toyota.gap_personality import admitted_personality, enabled as dashboard_gap_enabled
 from openpilot.common.version import get_build_metadata
-from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware import HARDWARE, PC
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -96,6 +96,15 @@ HKG_ANGLE_LIMIT_WARNING_NS = 200_000_000
 class SelfdriveD:
   def __init__(self, CP=None):
     self.params = Params()
+
+    # Sync the alert translation language with the device's LanguageSetting so
+    # that Alert text produced by Events.create_alerts (e.g. "Calibrating",
+    # "Drive Above...") is translated in the selfdrived process for non-UI
+    # consumers (replay, marshalled modals, etc.).
+    from openpilot.system.ui.lib.multilang import multilang
+    lang_setting = str(self.params.get("LanguageSetting") or "").removeprefix("main_")
+    if lang_setting and lang_setting in multilang.codes:
+      multilang.change_language(lang_setting)
 
     # Ensure the current branch is cached, otherwise the first cycle lags
     build_metadata = get_build_metadata()
@@ -194,6 +203,12 @@ class SelfdriveD:
       ignore += ['slcState']
     if SIMULATION:
       ignore += ['cabinCameraState', 'managerState']
+    if PC:
+      # On PC several device-localizer streams are unreliable (USB camera + CH347 IMU):
+      # ignore their liveness gating and suppress the noisy downstream alerts below.
+      ignore += ['cabinCameraState', 'managerState', 'driverMonitoringState',
+                 'deviceMotion', 'vehicleParameters', 'extrinsicsCalibration',
+                 'lateralDelay', 'lateralTorqueParameters', 'driverAssistance']
     if REPLAY:
       # no vipc in replay will make them ignored anyways
       ignore += ['narrowRoadCameraState', 'wideRoadCameraState']
@@ -780,7 +795,9 @@ class SelfdriveD:
     else:
       self.logged_comm_issue = None
 
-    if not self.CP.notCar and not big_model_settling:  # localization has nothing to work with during the load
+    if not PC and not self.CP.notCar and not big_model_settling:  # localization has nothing to work with during the load
+      # On PC posenetInvalid/locationdTemporaryError/paramsdTemporaryError are unreliable
+      # because locationd inputs_valid flickers and the filter rarely initializes.
       # the defaults of a message that was never received are not a localizer failure
       if self.sm.seen['deviceMotion'] and not self.sm['deviceMotion'].posenetOK:
         self.events.add(EventName.posenetInvalid)

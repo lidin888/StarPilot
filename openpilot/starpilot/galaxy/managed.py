@@ -110,7 +110,7 @@ def serve_managed(server, *, extra_servers=(), tunnel=None) -> None:
 def main() -> None:
   if os.getenv('STARPILOT_GALAXY_DISABLE') == '1':
     raise RuntimeError('Managed Galaxy disabled by STARPILOT_GALAXY_DISABLE=1')
-  server = make_server(port=8082, host='0.0.0.0')
+  server = make_server(port=int(os.getenv('SP_GALAXY_PORT', '8082')), host='0.0.0.0')
   try:
     server.start_drive_history()
     pairing = default_remote_pairing()

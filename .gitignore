@@ -13,6 +13,11 @@ venv/
 a.out
 .hypothesis
 .cache/
+local_models/**/*.onnx
+openpilot/selfdrive/ui/translations/alerts_generated.h
+.comma/
+tools/webcam/camerad
+.codebuddy/
 .host_runtime/
 .comma_sysroot/
 .venv-linux-arm64/
@@ -44,7 +49,6 @@ bin/
 *.os
 *.os-*
 *.so
-!openpilot/tools/replay/libmedia_mux.so
 !openpilot/starpilot/soloist/pulseaudio/lib/*.so
 !openpilot/starpilot/soloist/pulseaudio/modules/*.so
 *.a
@@ -61,6 +65,9 @@ st[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]
 *.stats
 *.pkl
 *.pkl*
+*.mxr
+*.mxr.json
+openpilot/selfdrive/modeld/models/ch3_driving_migraphx_*.onnx
 config.json
 compile_commands.json
 compare_runtime*.html
@@ -72,6 +79,21 @@ openpilot/selfdrive/pandad/pandad
 openpilot/selfdrive/pandad/tests/test_aol_protocol
 openpilot/selfdrive/pandad/tests/test_aol_wire
 openpilot/selfdrive/pandad/tests/test_panda_usb
+openpilot/selfdrive/pandad/tests/test_panda_debug
+openpilot/selfdrive/pandad/tests/test_panda_faults
+openpilot/selfdrive/pandad/tests/test_panda_owner
+openpilot/selfdrive/pandad/tests/test_peripheral_state
+openpilot/selfdrive/pandad/tests/test_preap_pedal_startup
+openpilot/selfdrive/pandad/tests/test_producer_sink
+openpilot/selfdrive/pandad/tests/test_producer_timing
+openpilot/system/loggerd/bootlog
+openpilot/system/loggerd/encoderd
+openpilot/system/loggerd/loggerd
+openpilot/system/loggerd/tests/test_model_metadata
+openpilot/tools/replay/replay
+openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/acados_ocp_long.json
+openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/Makefile
+openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/acados_ocp_solver_pyx.c
 openpilot/cereal/services.h
 openpilot/cereal/gen
 openpilot/selfdrive/ui/translations/tmp
@@ -144,7 +166,14 @@ openpilot/selfdrive/modeld/models/*.unchunked
 # Local Google Play resolver build output (source and lockfile are versioned).
 
 openpilot/starpilot/flm/_primitive_walk.cpp
+openpilot/starpilot/flm/_primitive_walk.binding.json
 openpilot/starpilot/ui/native/_ribbon.cpp
 
 # Bundled VASM DSP runtime required by the spot-monitor backend.
 !starpilot/assets/vision_models/vasm/*.so
+
+# Local build artifacts (rebuilt by scons; never track)
+msgq_repo/libmsgq.a
+msgq_repo/libvisionipc.a
+openpilot/cereal/libcereal.a
+openpilot/cereal/libsocketmaster.a

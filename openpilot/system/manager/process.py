@@ -1,8 +1,10 @@
+import glob
 import importlib
 import os
 import signal
 import time
 import subprocess
+import threading
 from collections.abc import Callable, ValuesView
 from abc import ABC, abstractmethod
 from multiprocessing import Process
@@ -255,6 +257,106 @@ class DaemonProcess(ManagerProcess):
     pass
 
 
+# ---- GPU daemon crash-loop breaker -------------------------------------------------------------
+# Restarting a dead daemon immediately is right for CPU daemons and wrong for the one that owns the
+# GPU: every restart re-runs the model load, and when the GPU is already sick the driver
+# answers with a full device reset (MODE2). On an iGPU that reset takes the display engine with it,
+# so a handful of restarts ends with a wedged GPU and a frozen desktop. So for GPU daemons: back off
+# after a crash, and give up entirely after a few. Stopping the session (offroad) or restarting
+# openpilot is an explicit retry and clears the state.
+CRASH_LOOP_GATED_PROCS = ("modeld",)
+CRASH_BACKOFF_S = (0.0, 5.0, 15.0, 30.0, 60.0)   # wait before restart #1, #2, ... (last one repeats)
+CRASH_GIVE_UP_AFTER = 5                          # crashes within one session before giving up
+CRASH_FORGET_S = 600.0                           # crashes older than this stop counting
+CRASH_HEALTHY_S = 120.0                          # a run this long clears the history
+
+_crash_lock = threading.Lock()
+_crash_times: dict[str, list[float]] = {}
+_crash_next_start: dict[str, float] = {}
+_crash_gave_up: dict[str, int] = {}
+_crash_alive_since: dict[str, float] = {}
+
+
+def _crash_state_reset(name: str) -> None:
+  with _crash_lock:
+    _crash_times.pop(name, None)
+    _crash_next_start.pop(name, None)
+    _crash_gave_up.pop(name, None)
+    _crash_alive_since.pop(name, None)
+
+
+def _note_gpu_crash(name: str) -> tuple[bool, float, int]:
+  """Record one crash. Returns (may_restart, delay_s, crash_count)."""
+  now = time.monotonic()
+  with _crash_lock:
+    times = [t for t in _crash_times.get(name, []) if now - t < CRASH_FORGET_S]
+    times.append(now)
+    _crash_times[name] = times
+    count = len(times)
+    if count >= CRASH_GIVE_UP_AFTER:
+      _crash_gave_up[name] = count
+      return False, 0.0, count
+    delay = CRASH_BACKOFF_S[min(count - 1, len(CRASH_BACKOFF_S) - 1)]
+    _crash_next_start[name] = now + delay
+    return True, delay, count
+
+
+def _crash_gate_open(name: str) -> bool:
+  with _crash_lock:
+    if name in _crash_gave_up:
+      return False
+    return time.monotonic() >= _crash_next_start.get(name, 0.0)
+
+
+def _note_gpu_healthy(name: str) -> None:
+  """A daemon that keeps running long enough is considered recovered."""
+  now = time.monotonic()
+  since = _crash_alive_since.setdefault(name, now)
+  if now - since >= CRASH_HEALTHY_S:
+    _crash_state_reset(name)
+
+
+def _save_gpu_coredump(name: str) -> None:
+  """Persist the amdgpu devcoredump (sysfs read consumes it)."""
+  try:
+    from openpilot.common.hardware.hw import Paths
+    out_dir = Path(Paths.swaglog_root())
+  except Exception:
+    return
+
+  try:
+    out_dir.mkdir(parents=True, exist_ok=True)
+  except OSError:
+    return
+
+  deadline = time.monotonic() + 6.0
+  while time.monotonic() < deadline:
+    for src in glob.glob('/sys/class/drm/card*/device/devcoredump/data'):
+      data = None
+      try:
+        with open(src, 'rb') as fin:
+          data = fin.read()
+      except PermissionError:
+        try:
+          res = subprocess.run(['sudo', '-n', 'cat', src], capture_output=True, timeout=20)
+          data = res.stdout if res.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+          data = None
+      except OSError:
+        data = None
+
+      if not data:
+        continue
+
+      dst = out_dir / f"gpu_coredump_{time.strftime('%Y%m%d_%H%M%S')}_{name}.bin"
+      try:
+        dst.write_bytes(data)
+        cloudlog.error(f"saved GPU devcoredump to {dst} ({len(data)} bytes)")
+      except OSError as e:
+        cloudlog.error(f"failed to save GPU devcoredump {dst}: {e}")
+    time.sleep(0.5)
+
+
 def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Params, CP: car.CarParams,
                    not_run: list[str] | None=None) -> list[ManagerProcess]:
   if not_run is None:
@@ -262,7 +364,30 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
 
   running = []
   for p in procs:
-    if p.enabled and p.name not in not_run and p.should_run(started, params, CP):
+    # Reap crashed processes so they can be cleanly restarted below.
+    if p.name in CRASH_LOOP_GATED_PROCS and p.proc is not None and p.proc.exitcode is not None and not p.shutting_down:
+      exitcode = p.proc.exitcode
+      cloudlog.error(f"Process {p.name} crashed with exitcode {exitcode}")
+      p.stop(retry=False)
+      _crash_alive_since.pop(p.name, None)
+      threading.Thread(target=_save_gpu_coredump, args=(p.name,), daemon=True).start()
+      may_restart, delay, count = _note_gpu_crash(p.name)
+      if not may_restart:
+        cloudlog.error(f"{p.name} crashed {count} times and the GPU is not recovering: not restarting it. "
+                       "Toggle openpilot off/on (or restart openpilot) to retry; "
+                       "see gpu_coredump_*.bin in the log folder")
+      elif delay > 0:
+        cloudlog.error(f"{p.name} crash #{count}: waiting {delay:.0f}s before restart")
+
+    should_run = p.enabled and p.name not in not_run and p.should_run(started, params, CP)
+    if p.name in CRASH_LOOP_GATED_PROCS:
+      if should_run:
+        should_run = _crash_gate_open(p.name)
+      else:
+        # the session was stopped on purpose (offroad): the next engage is an explicit retry
+        _crash_state_reset(p.name)
+
+    if should_run:
       running.append(p)
     else:
       p.stop(block=False)
@@ -271,5 +396,9 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
     if isinstance(p, PythonProcess) and not p.recover():
       continue
     p.start()
+
+  for p in procs:
+    if p.name in CRASH_LOOP_GATED_PROCS and p.proc is not None and p.proc.exitcode is None:
+      _note_gpu_healthy(p.name)
 
   return running

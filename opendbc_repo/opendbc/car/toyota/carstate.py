@@ -26,7 +26,10 @@ SteerControlType = structs.CarParams.SteerControlType
 #     if using the other control command, goes directly to 3 after 1.5 seconds
 # - initializing: LTA can report 0 as long as STEER_TORQUE_SENSOR->STEER_ANGLE_INITIALIZING is 1,
 #     and is a catch-all for LKA
-TEMP_STEER_FAULTS = (0, 9, 11, 21, 25)
+# 9/21/25 are transient states entered at high steering rate during a sharp turn or
+# manual steering; they self-clear quickly and were falsely reported as temporary
+# steer faults (causing MADS to exit lateral). Removed to match sunnypilot-tn.
+TEMP_STEER_FAULTS = (0, 11)
 # - lka/lta msg drop out: 3 (recoverable)
 # - prolonged high driver torque: 17 (permanent)
 PERM_STEER_FAULTS = (3, 17)

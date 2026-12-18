@@ -58,6 +58,44 @@ assert arch in [
   "Darwin",       # macOS arm64 (x86 not supported)
 ]
 
+# Ensure third_party/libyuv is built with MJPGToNV12 support (required by the
+# C++ USB camera driver tools/webcam). If the static lib or its headers lack
+# MJPGToNV12, run build.sh (which checks out the libyuv revision that enables
+# the MJpegDecoder) to (re)build it.
+def ensure_libyuv():
+  if arch == "Darwin":
+    return True
+  libyuv_arch = "larch64" if arch == "comma_arm64" else arch
+  # Use Dir('#').abspath for the project root: '#' is scons's project-root
+  # marker, so this stays correct even when scons is invoked from another cwd.
+  # (os.getcwd() is not reliable here.)
+  root = Dir('#').abspath
+  libyuv_dir = os.path.join(root, "third_party", "libyuv")
+  libyuv_lib = os.path.join(libyuv_dir, libyuv_arch, "lib", "libyuv.a")
+  convert_h = os.path.join(libyuv_dir, "include", "libyuv", "convert.h")
+  # Already built with MJPG support?
+  if os.path.exists(libyuv_lib):
+    if os.path.exists(convert_h):
+      try:
+        with open(convert_h, "r") as f:
+          if "MJPGToNV12" in f.read():
+            print("  libyuv: already built with MJPGToNV12 support")
+            return True
+      except OSError:
+        pass
+  print("  libyuv: rebuilding with MJPGToNV12 support...")
+  try:
+    subprocess.check_call(["bash", os.path.join(libyuv_dir, "build.sh")],
+                          cwd=libyuv_dir)
+  except Exception as e:
+    print(f"  libyuv: build failed: {e}")
+    return False
+  return os.path.exists(libyuv_lib)
+
+if not ensure_libyuv():
+  print("Warning: libyuv may not be available (C++ USB camera driver may fail)")
+
+
 pkg_names = ['acados', 'capnproto', 'ffmpeg', 'json11', 'ncurses', 'zstd']
 if arch != 'Darwin':
   pkg_names.append('libusb')
@@ -340,6 +378,10 @@ if GetOption('extras') or arch == "comma_arm64":
   SConscript(['openpilot/tools/replay/SConscript'])
 
 # Build desktop-only tools
+# C++ USB camera driver (x86_64 desktop, used with USE_USBCAM=1)
+if arch == "x86_64":
+  SConscript(['tools/webcam/SConscript'])
+
 if GetOption('extras') and arch != "comma_arm64":
   SConscript([
     'openpilot/tools/cabana/SConscript',

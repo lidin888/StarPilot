@@ -56,7 +56,7 @@ function install_linux_deps() {
       apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
     fi
     "${SUDO[@]}" apt-get "${apt_options[@]}" update
-    "${SUDO[@]}" apt-get "${apt_options[@]}" install -y --no-install-recommends ca-certificates build-essential curl libcurl4-openssl-dev locales git xclip wl-clipboard
+    "${SUDO[@]}" apt-get "${apt_options[@]}" install -y --no-install-recommends ca-certificates build-essential cmake curl libcurl4-openssl-dev libx264-dev locales git xclip wl-clipboard
   elif command -v dnf > /dev/null 2>&1; then
     "${SUDO[@]}" dnf install -y ca-certificates gcc gcc-c++ make curl libcurl-devel glibc-langpack-en git
   elif command -v yum > /dev/null 2>&1; then

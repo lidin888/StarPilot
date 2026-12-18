@@ -1,0 +1,42 @@
+Import('env', 'arch', 'messaging', 'common', 'visionipc')
+
+# 注意：webcam 的 SIMD 优化 flag 必须放在独立 env 上。
+# 若直接 env.Append() 会污染全局 env，导致 rednose 的 Cython 扩展
+# (ekf_sym_pyx) 用无 avx2 的 envCython 编译，而 ekf_sym.os/ekf_load.os
+# 用带 avx2 的全局 env 编译——同一 Eigen 头文件两种 SIMD ABI，运行期
+# Eigen 析构 free 非法指针 → locationd SIGSEGV。
+webcam_env = env.Clone()
+
+# 参考链路顺序：基础依赖放前，后接编解码相关库
+libs = ['pthread', common, visionipc, messaging]
+# libjpeg 必须动态链接（.so）：静态链接 libjpeg.a 时 setjmp/longjmp 错误处理
+# 与 libyuv 的 MJpegDecoder 不兼容，导致 MJPGToNV12 解码静默失败
+# 使用架构感知路径，支持 x86_64 和 aarch64
+multiarch = {'x86_64': 'x86_64-linux-gnu', 'aarch64': 'aarch64-linux-gnu', 'larch64': 'aarch64-linux-gnu'}
+# libyuv 必须使用 third_party 编译的版本（含 MJPG 支持），
+# 不能用 -lyuv 否则会优先链接 venv 中不含 MJPGToNV12 的版本。
+# 这里直接用 File() 显式引用静态库，避免 -l 解析问题。
+libs.append(File(f'#third_party/libyuv/{arch}/lib/libyuv.a'))
+# libjpeg 必须在 libyuv 之后（libyuv 的 MJpegDecoder 依赖 libjpeg）
+# 且必须动态链接（.so）：静态链接 libjpeg.a 时 setjmp/longjmp 错误处理
+# 与 libyuv 的 MJpegDecoder 不兼容，导致 MJPGToNV12 解码静默失败
+libs.append(File(f'/usr/lib/{multiarch.get(arch, arch + "-linux-gnu")}/libjpeg.so'))
+
+# sudo apt install -y libturbojpeg0-dev libyuv-dev libjpeg-dev
+
+# 添加libyuv头文件路径
+webcam_env.Append(CPPPATH=['#third_party/libyuv/include'])
+
+
+# 添加优化编译标志（仅作用于 webcam 自身，不污染全局 env）
+if arch == "x86_64":
+  # x86_64平台：SSE4.1和AVX2指令集优化
+  webcam_env.Append(CXXFLAGS=['-msse4.1', '-mavx2'])
+elif arch == "aarch64":
+  # ARM64平台：ARMv8-A SIMD指令集优化
+  webcam_env.Append(CXXFLAGS=['-march=armv8-a+simd'])
+
+# 构建相机对象
+camera_obj = webcam_env.Object([ 'camera.cc', 'camerad.cc'])
+# 构建camerad程序
+webcam_env.Program('camerad', ['main.cc', camera_obj], LIBS=libs)

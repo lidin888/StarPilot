@@ -124,6 +124,15 @@ class HardwareBase(ABC):
   def shutdown(self):
     print("SHUTDOWN!")
 
+  def power_off_now(self) -> None:
+    """立即断电（不经过 manager 的 DoShutdown 流程）。
+
+    与 shutdown() 的区别：shutdown() 是 manager 处理 DoShutdown 时的"平台关机"动作，
+    PC 上保持上游空实现（设置页关机按钮只停 openpilot）；本方法只给「P 挡按键关机」
+    这类必须真断电的路径使用，PC 重写为直接下发系统电源命令。
+    """
+    self.shutdown()
+
   def get_thermal_config(self):
     return ThermalConfig()
 

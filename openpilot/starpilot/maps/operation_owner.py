@@ -821,6 +821,18 @@ def _owned_socket_dir(path: Path) -> None:
     if ancestor.is_symlink():
       raise MapOperationUnavailable('map operation socket ancestor unsafe')
   directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+  # Directories created before this check (or with a permissive umask) can be group-writable.
+  # Tighten them in place, but never touch a directory we do not own or a symlink.
+  try:
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+      info = os.fstat(fd)
+      if info.st_uid == os.getuid() and stat.S_ISDIR(info.st_mode) and info.st_mode & 0o077:
+        os.fchmod(fd, 0o700)
+    finally:
+      os.close(fd)
+  except OSError:
+    pass
   if (directory.is_symlink() or not stat.S_ISDIR(directory.lstat().st_mode) or
       directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077):
     raise MapOperationUnavailable('map operation socket directory unsafe')

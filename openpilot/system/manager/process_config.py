@@ -15,6 +15,7 @@ from openpilot.starpilot.spot_monitor.preferences import enabled as vasm_enabled
 from openpilot.starpilot.spot_monitor.inference import DEFAULT_MODEL_PATH
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
+USBCAM = os.getenv("USE_USBCAM") is not None
 
 
 def driverview(started: bool, params: Params, CP: car.CarParams) -> bool:
@@ -75,6 +76,12 @@ def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started
+
+
+def camera_recording_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # RecordCameraVideo 关闭时不启动 encoderd（不编码摄像头视频，省磁盘/CPU）；
+  # loggerd 侧对同一参数做了适配，rlog/qlog 照常记录。
+  return params.get_bool("RecordCameraVideo")
 
 
 def steering_learning(started: bool, params: Params, CP: car.CarParams) -> bool:
@@ -154,29 +161,33 @@ def and_(*fns):
 
 
 procs = [
-  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid"),
+  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", enabled=not PC),
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
-  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
+  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], and_(only_onroad, camera_recording_enabled)),
   NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
-  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(or_(driverview, livestream), parked_camera), enabled=not WEBCAM),
-  PythonProcess("webcamerad", "openpilot.system.camerad.webcam.camerad", or_(driverview, parked_camera), enabled=WEBCAM),
-  PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
-  PythonProcess("journald", "openpilot.system.journald", only_onroad, platform.system() != "Darwin"),
-  PythonProcess("micd", "openpilot.system.micd", iscar),
+  # C++ USB camera driver (faster, USE_USBCAM=1); falls back to webcamerad via USE_WEBCAM
+  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(or_(driverview, livestream), parked_camera), enabled=not (WEBCAM or USBCAM)),
+  NativeProcess("usbcamerad", "tools/webcam", ["./camerad"], or_(driverview, parked_camera), enabled=USBCAM),
+  PythonProcess("webcamerad", "openpilot.system.camerad.webcam.camerad", or_(driverview, parked_camera), enabled=WEBCAM and not USBCAM),
+  PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=(not PC) and (platform.system() != "Darwin")),
+  PythonProcess("journald", "openpilot.system.journald", only_onroad, enabled=(not PC) and (platform.system() != "Darwin")),
+  PythonProcess("micd", "openpilot.system.micd", iscar, enabled=not PC),
   PythonProcess("timed", "openpilot.system.timed", always_run, enabled=not PC),
   ModeldProcess("modeld", "openpilot.selfdrive.modeld.modeld", only_onroad),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("vision_slc", "openpilot.starpilot.speed_limits.vision.producer", vision_slc_development),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
-  PythonProcess("sensord", "openpilot.system.sensord.sensord", sensord_run, enabled=not PC, restart_on_exit=True),
+  # On PC the IMU comes from the CH347T USB-I2C adapter (LSM6DS3), see
+  # install_ch347_vcp.sh + openpilot/system/sensord/sensord.py.
+  PythonProcess("sensord", "openpilot.system.sensord.sensord", sensord_run, enabled=PC, restart_on_exit=True),
   PythonProcess("sentry_motion", "openpilot.starpilot.sentry_mode.runtime", sentry_motion, enabled=not PC),
   PythonProcess("vasm_monitor", "openpilot.starpilot.spot_monitor.runtime", vasm_monitor, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_on_exit=True),
   PythonProcess("navigationd", "openpilot.starpilot.navigation.runtime", always_run),
   PythonProcess("navtilesd", "openpilot.starpilot.navigation.navtilesd", always_run, enabled=platform.system() == "Linux"),
-  PythonProcess("galaxy", "openpilot.starpilot.galaxy.managed", galaxy_local),
+  PythonProcess("galaxy", "openpilot.starpilot.galaxy.managed", galaxy_local, enabled=not PC),
   PythonProcess(
     "galaxy_phone",
     "openpilot.starpilot.galaxy_bluetooth.bootstrap",
@@ -236,7 +247,7 @@ procs = [
   PythonProcess("usage_stats", "openpilot.starpilot.analytics.runtime", always_run, enabled=COMMA_HARDWARE),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
-  PythonProcess("uploader", "openpilot.system.loggerd.uploader", always_run),
+  PythonProcess("uploader", "openpilot.system.loggerd.uploader", always_run, enabled=not PC),
   # debug procs
   PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),

@@ -235,7 +235,9 @@ void loggerd_thread() {
     const bool encoder = util::ends_with(it.name, "EncodeData");
     const bool livestream_encoder = util::starts_with(it.name, "livestream");
     const bool record_audio = (it.name == "rawAudioData") && Params().getBool("RecordAudio");
-    if (it.should_log || (encoder && !livestream_encoder) || record_audio) {
+    // RecordCameraVideo 关闭时不订阅摄像头编码流（不写 hevc 视频），其余日志照常
+    const bool camera_encoder = encoder && !livestream_encoder && Params().getBool("RecordCameraVideo");
+    if (it.should_log || camera_encoder || record_audio) {
       LOGD("logging %s", it.name.c_str());
 
       SubSocket * sock = SubSocket::create(it.name, false, it.queue_size);

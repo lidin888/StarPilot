@@ -2,8 +2,12 @@ import os
 from pathlib import Path
 import re
 
+from openpilot.common.hardware import PC
+from openpilot.common.hardware.hw import Paths
 
-STORAGE_ANCHOR = Path('/data/media/0')
+
+# On device offline map tiles live under /data/media/0; on PC use a writable location under comma home.
+STORAGE_ANCHOR = Path(Paths.log_root()) / 'osm' if PC else Path('/data/media/0')
 
 
 def offline_root(anchor: Path = STORAGE_ANCHOR) -> Path:

@@ -9,7 +9,11 @@
 
 namespace {
 bool is_panda(const libusb_device_descriptor &desc) {
-  return (desc.idVendor == 0x3801 || desc.idVendor == 0xbbaa) && desc.idProduct == 0xddcc;
+  // comma panda uses 0x3801:0xddcc. blackPanda uses legacy VID 0xbbaa; its
+  // bootstub enumerates as 0xbbaa:0xddee while some firmware variants report 0xddcc.
+  const bool comma_vid = desc.idVendor == 0x3801 && desc.idProduct == 0xddcc;
+  const bool black_panda = desc.idVendor == 0xbbaa && (desc.idProduct == 0xddee || desc.idProduct == 0xddcc);
+  return comma_vid || black_panda;
 }
 
 unsigned int usb_timeout(unsigned int timeout) {

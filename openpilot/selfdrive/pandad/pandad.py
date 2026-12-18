@@ -65,7 +65,11 @@ def flash_panda(panda_serial: str, choice: FirmwareChoice = DEFAULT_FIRMWARE_CHO
   incompatible_app = False
 
   panda_version = "bootstub" if panda.bootstub else panda.get_version()
-  panda_signature = b"" if panda.bootstub else panda.get_signature()
+  try:
+    panda_signature = b"" if panda.bootstub else panda.get_signature()
+  except Exception:
+    cloudlog.warning("Failed to read panda signature (may not be supported on this device)")
+    panda_signature = b""
   cloudlog.warning(f"Panda {panda_serial} connected, version: {panda_version}, signature {panda_signature.hex()[:16]}, expected {fw_signature.hex()[:16]}")
 
   if panda.bootstub or panda_signature != fw_signature:

@@ -10,6 +10,7 @@ import tempfile
 import threading
 
 from openpilot.common.basedir import BASEDIR
+from openpilot.common.hardware import PC
 from openpilot.common.params import Params
 
 def unblock_stdout() -> None:
@@ -45,6 +46,11 @@ def unblock_stdout() -> None:
     os._exit(exit_status)
 
 def save_bootlog():
+  bootlog = os.path.join(BASEDIR, "openpilot/system/loggerd", "bootlog")
+  # bootlog is a native binary that isn't built on PC; skip it there.
+  if PC or not os.path.exists(bootlog):
+    return
+
   # copy current params
   tmp = tempfile.mkdtemp()
   params_dirname = pathlib.Path(Params().get_param_path()).name

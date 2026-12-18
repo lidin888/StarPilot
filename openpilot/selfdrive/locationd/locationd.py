@@ -12,6 +12,7 @@ from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from openpilot.common.hardware import PC
 from openpilot.selfdrive.locationd.helpers import rotate_std
 from openpilot.selfdrive.locationd.models.pose_kf import PoseKalman, States
 from openpilot.selfdrive.locationd.models.constants import ObservationKind, GENERATED_DIR
@@ -158,8 +159,14 @@ class LocationEstimator:
         self.device_from_calib = rot_from_euler(calib)
 
     elif which == "cameraOdometry":
-      # camera odometry is delayed depending on the model context frames and temporal frequency
-      t = msg.timestampEof * 1e-9 - CAM_ODO_POSE_DELAY
+      if PC:
+        # PC 环境（含仿真与实际控车）: USB 摄像头用伪时间戳 (frame_id*50ms, 从0开始)，
+        # 与 IMU 的真实时间轴偏差过大。使用 logMonoTime 传入的 t（消息接收时间），
+        # 与 IMU 时间轴一致，避免 EKF 回退失败（与 sptn-20260806 行为一致）。
+        pass
+      else:
+        # 真机: camera odometry is delayed depending on the model context frames and temporal frequency
+        t = msg.timestampEof * 1e-9 - CAM_ODO_POSE_DELAY
       if not self._validate_timestamp(t):
         return HandleLogResult.TIMING_INVALID
 

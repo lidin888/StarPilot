@@ -4,6 +4,7 @@ from enum import StrEnum, auto
 
 from openpilot.cereal import log, messaging
 from opendbc.car.structs import car
+from openpilot.common.hardware import PC
 from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.locationd.helpers import Pose
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY
@@ -61,7 +62,7 @@ def update_big_model_status(owner) -> bool:
   big_active = owner.chestnut_active
   fresh = owner.sm.seen['modelV2'] and owner.sm.alive['modelV2'] and owner.sm.valid['modelV2']
   published_big = fresh and owner.sm['modelV2'].big
-  if published_big and (big_active is True or owner.sm['deviceState'].chestnutPresent):
+  if published_big and ((big_active is True and not PC) or owner.sm['deviceState'].chestnutPresent):
     owner.big_model_chestnut = True
   model_unavailable = owner.big_model_active and owner.sm.seen['modelV2'] and not fresh
   # Only a positively observed Jetlink execution may hand back without the
