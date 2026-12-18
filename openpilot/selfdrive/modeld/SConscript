@@ -1,6 +1,8 @@
 import ctypes.util
 import glob
+import importlib.util
 import os
+import sys
 from pathlib import Path
 from SCons.Script import Action, Value
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
@@ -66,6 +68,13 @@ mac_brew_string = f'HOME={os.path.expanduser("~")}' if arch == 'Darwin' else ''
 
 warp_deps = [File("#openpilot/system/camerad/cameras/nv12_info.py")]
 compiler = str(Path(compiler_tree.abspath) / 'examples/openpilot')
+
+
+def _flock_cmd(cmd: str) -> str:
+  # Serialize model compilation across scons -jN jobs: each tinygrad compile can use ~1GB+
+  # and concurrent GPU compiles can wedge the driver (MES). Shared lock file.
+  return 'flock /tmp/driving_model.lock -c "' + cmd.replace('"', '\\"') + '"'
+
 # build on all cores
 taskset = 'taskset -c 0-7 ' if arch == 'comma_arm64' else ''
 
@@ -73,10 +82,11 @@ def compile_model(onnx_path, pkl_path):
   onnx_path, target_pkl_path = File(onnx_path).abspath, File(pkl_path).abspath
   cmd = (f'{tg_flags} {mac_brew_string} {taskset}python3 "{compiler}/compile_onnx.py" '
          f'"{onnx_path}" "{target_pkl_path}" --out-of-band --benchmark-runs 1')
+  action_cmd = cmd if laptop_qcom_import else _flock_cmd(cmd)
   node = lenv.Command(
     target_pkl_path,
     tinygrad_files + [onnx_path, Value(cmd)],
-    model_action(cmd, stock=True),
+    model_action(action_cmd, stock=True),
   )
   if arch == 'comma_arm64' and not laptop_qcom_import:
     lenv.Precious(node)
@@ -87,6 +97,18 @@ def compile_model(onnx_path, pkl_path):
 
 compile_model('models/dmonitoring_model.onnx', 'models/dmonitoring_model_tinygrad.pkl')
 
+
+# PC models: build the tracked ch3 MIGraphX graph and auto-compile/register local ONNX models.
+if arch == 'x86_64':
+  local_stamp = File('#.cache/local_models_sync.stamp').abspath
+  local_env = os.environ.get("STARPILOT_LOCAL_MODEL_DIRS")
+  local_env_prefix = f'STARPILOT_LOCAL_MODEL_DIRS="{local_env}" ' if local_env else ''
+  sync_cmd = (f'{local_env_prefix}{sys.executable} "{File("#scripts/local_model.py").abspath}" sync '
+              f'--backend auto --quiet --stamp "{local_stamp}"')
+  sync_node = lenv.Command(local_stamp, [], _flock_cmd(sync_cmd))
+  lenv.AlwaysBuild(sync_node)
+  lenv.NoCache(sync_node)
+
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:
   warp_pkl_path = File(f"models/driving_warp_{cam_w}x{cam_h}_tinygrad.pkl").abspath
@@ -95,7 +117,8 @@ for cam_w, cam_h in camera_configs:
          f'--frame {cam_w},{cam_h},{stride},{y_height},{uv_height},{stride * (y_height + uv_height)} '
          f'--warp-to {model_w}x{model_h} --layout yuv420 --frames 2 '
          f'--output {warp_pkl_path}')
-  node = lenv.Command(warp_pkl_path, tinygrad_files + warp_deps + [Value(cmd)], warp_action(cmd))
+  action_cmd = cmd if laptop_qcom_import else _flock_cmd(cmd)
+  node = lenv.Command(warp_pkl_path, tinygrad_files + warp_deps + [Value(cmd)], warp_action(action_cmd))
   if laptop_qcom_import:
     lenv.AlwaysBuild(node)
 
@@ -106,7 +129,8 @@ for cam_w, cam_h in camera_configs:
   cmd = (f'{tg_flags} {mac_brew_string} python3 "{compiler}/compile_warp.py" '
          f'--frame {cam_w},{cam_h},{stride},{y_height},{uv_height},{frame_size} --warp-to {dm_w}x{dm_h} '
          f'--layout luma --border-fill 16 --transform-device NPY --output {dm_pkl_path}')
-  node = lenv.Command(dm_pkl_path, tinygrad_files + warp_deps + [Value(cmd)], warp_action(cmd, stock=True))
+  action_cmd = cmd if laptop_qcom_import else _flock_cmd(cmd)
+  node = lenv.Command(dm_pkl_path, tinygrad_files + warp_deps + [Value(cmd)], warp_action(action_cmd, stock=True))
   if arch == 'comma_arm64' and not laptop_qcom_import:
     lenv.Precious(node)
     lenv.NoClean(node)

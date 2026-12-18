@@ -7,6 +7,10 @@ import gc
 from functools import cached_property
 import os
 os.environ['GMMU'] = '0' # for chestnut fast loading, noop for qcom
+from openpilot.common.hardware import PC
+if PC:
+  # Force the OpenCL GPU backend (CL) on PC: without this tinygrad may fall back to CPU (LLVM).
+  os.environ['DEV'] = 'CL'
 os.environ.setdefault('AM_POWER_LIMIT', '100')
 from openpilot.starpilot.models.runtime_bridge.runtime import prepare as prepare_model_runtime, selected_legacy
 prepare_model_runtime('driving')
@@ -355,6 +359,19 @@ def release_compile_pool() -> None:
   PARALLEL.value = 0
 
 
+def _mxr_camera_resolution(path) -> tuple[int, int]:
+  import json
+  from pathlib import Path
+  try:
+    meta = json.loads(Path(str(path) + ".json").read_text())
+    width, height = meta.get("camera_resolution", (1920, 1080))
+    if type(width) is int and type(height) is int and width > 0 and height > 0:
+      return width, height
+  except (OSError, ValueError, TypeError, AttributeError):
+    pass
+  return 1920, 1080
+
+
 def main(demo=False):
   cloudlog.warning("modeld init")
 
@@ -363,7 +380,8 @@ def main(demo=False):
 
   from openpilot.starpilot.models.manager import resolve_runtime, requested_runtime_id
   # a Jetson, PC or phone on the port looks like a chestnut to cable_connected(): the cable counts with Jetlink off only
-  chestnut_available = chestnut_present() or (cable_connected() and not jetlink_adapter.link_on() and not usb_host_connected())
+  # PC runs an installed big model on its local GPU (no external Chestnut needed).
+  chestnut_available = PC or chestnut_present() or (cable_connected() and not jetlink_adapter.link_on() and not usb_host_connected())
   recovery_small_only = os.getenv("STARPILOT_MODELD_RECOVERY_SMALL_ONLY") == "1"
   selection = resolve_runtime(chestnut_available=chestnut_available and not recovery_small_only, randomize=not recovery_small_only)
   requested_model_id = requested_runtime_id(chestnut_available)
@@ -392,6 +410,46 @@ def main(demo=False):
 
   gc.disable()
 
+  # 必须先初始化 CL 再连接 camera：AMD 驱动在 camera 共享内存 buffer 创建后
+  # 首次初始化 OpenCL（clCreateCommandQueue）会死锁。先预热 Device["CL"]，
+  # 让 CL 在 camera buffer 之前就绪（与 sptn-0820/sunnypilot/modeld_v2 相同）。
+  # 选中的是 MIGraphX (.mxr) 模型时整条链路不碰 tinygrad，跳过 CL 预热。
+  small_is_mxr = selection.small_path is not None and str(selection.small_path).endswith(".mxr")
+  # 同一类 AMD 驱动问题：camera 共享内存已存在后再首次初始化 MIGraphX/HIP 会在
+  # hipMemcpy（migraphx load 的 to_gpu）段错误。PC 上先加载 MIGraphX 小模型（并复用），
+  # 或至少在线加载一次 MIGraphX，再连接 camera。
+  preloaded_small = None
+  migraphx_prewarm = None
+  coherent_warp = jetlink_adapter.coherent_warp()
+  if PC and small_is_mxr:
+    try:
+      res = _mxr_camera_resolution(selection.small_path)
+      model, prepared = load_verified_model(res[0], res[1], selection.small_path, selection.small_version, False,
+                                            selection.small_id, selection.small_sha256, coherent_warp=coherent_warp)
+      preloaded_small = (model, prepared, res)
+      cloudlog.warning(f"preloaded MIGraphX small model before camera connect ({res[0]}x{res[1]})")
+    except Exception:
+      cloudlog.exception("preloaded MIGraphX small model failed")
+  elif PC and (CHESTNUT and selection.big_path is not None and str(selection.big_path).endswith(".mxr") or laboratory_request is not None):
+    try:
+      from openpilot.starpilot.models.manager import shipped_mxr_default
+      from openpilot.selfdrive.modeld.migraphx_policy import MIGraphXPolicy
+      from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
+      dummy = shipped_mxr_default()
+      if dummy is not None:
+        res = _mxr_camera_resolution(dummy)
+        migraphx_prewarm = MIGraphXPolicy(str(dummy), get_nv12_info(*res)[3])
+        cloudlog.warning("pre-initialized MIGraphX before camera connect")
+    except Exception:
+      cloudlog.exception("MIGraphX prewarm before camera failed")
+  if PC and not small_is_mxr:
+    try:
+      from tinygrad.device import Device
+      Device["CL"]
+      cloudlog.warning("OpenCL device initialized")
+    except Exception as e:
+      cloudlog.exception(f"OpenCL init failed: {e}")
+
   # visionipc clients
   while True:
     available_streams = VisionIpcClient.available_streams("camerad", block=False)
@@ -417,6 +475,10 @@ def main(demo=False):
   if use_extra_client:
     cloudlog.warning(f"connected extra cam with buffer size: {vipc_client_extra.buffer_len} ({vipc_client_extra.width} x {vipc_client_extra.height})")
 
+  # dummy 预热模型的使命在 HIP 上下文初始化完成后就结束了（上下文是进程级的）；
+  # 释放它持有的参数缓冲，避免这上百 MB VRAM 一直占用到进程退出。
+  migraphx_prewarm = None
+
   if demo:
     CP = get_demo_car_params()
   else:
@@ -431,9 +493,6 @@ def main(demo=False):
   cloudlog.warning("loading model")
   model = None
   big_prepared = None
-
-  # with Jetlink on, the small model's warp output moves where the link sends it from, before warmup links it
-  coherent_warp = jetlink_adapter.coherent_warp()
 
   def load_small():
     if selection.small_path is not None:
@@ -457,7 +516,32 @@ def main(demo=False):
   # A timed-out GPU worker must never hold up access to the small runner.
   small_model = small_prepared = None
   selected_small_failed = False
-  if laboratory_request is not None or selection.big_path is not None and selection.small_path is not None:
+  reuse_preloaded = preloaded_small is not None
+  if reuse_preloaded:
+    model, prepared, res = preloaded_small
+    if (cam_w, cam_h) == res:
+      small_model, small_prepared = model, prepared
+    else:
+      # 分辨率不匹配不能 raise：那会让 manager 重启后必然复现，形成 crash loop。
+      # 丢弃预加载产物，落到 shipped MIGraphX Cheddar 兜底（仍是 .mxr，不碰 tinygrad/CL）。
+      cloudlog.error("MIGraphX small model is compiled for %dx%d but camera stream is %dx%d; "
+                     "discarding the preload and falling back", res[0], res[1], cam_w, cam_h)
+      reuse_preloaded = False
+      # 与 load_small() 的语义一致：选中模型加载失败（非默认模型）标记 failed，即使兜底也失败。
+      selected_small_failed = selection.small_id != DEFAULT_SMALL
+      try:
+        from openpilot.starpilot.models.manager import shipped_mxr_default
+        mxr = shipped_mxr_default()
+        if mxr is None:
+          raise RuntimeError("shipped MIGraphX Cheddar is missing or corrupt")
+        fallback_res = _mxr_camera_resolution(mxr)
+        small_model, small_prepared = load_verified_model(
+          fallback_res[0], fallback_res[1], mxr, BY_ID[DEFAULT_SMALL].version, False,
+          DEFAULT_SMALL, DEFAULT_SMALL_SHA256, coherent_warp=coherent_warp)
+        cloudlog.warning("falling back to the shipped MIGraphX Cheddar (%dx%d)", fallback_res[0], fallback_res[1])
+      except Exception:
+        cloudlog.exception("shipped MIGraphX Cheddar fallback failed")
+  if not reuse_preloaded and (laboratory_request is not None or selection.big_path is not None and selection.small_path is not None):
     small_model, small_prepared, selected_small_failed = load_small()
   if CHESTNUT:
     big_path = selection.big_path or modeld_pkl_path(True)
@@ -466,9 +550,10 @@ def main(demo=False):
     def load_big():
       nonlocal big_model, big_prepared
       try:
-        wait_for_chestnut()
-        if not demo:
-          wait_for_chestnut_power(CP, timeout=min(30., BIG_MODEL_TIMEOUT / 2))
+        if not PC:
+          wait_for_chestnut()
+          if not demo:
+            wait_for_chestnut_power(CP, timeout=min(30., BIG_MODEL_TIMEOUT / 2))
         set_core_affinity([7])
         if laboratory_request is not None:
           config = {key: laboratory_request[key] for key in ('enabled', 'lateralModel', 'longitudinalModel')}
@@ -535,7 +620,7 @@ def main(demo=False):
   config_realtime_process(7, 54)
 
   # messaging
-  pub_socks = ["modelIdentity", "modelV2", "drivingModelData", "cameraOdometry", "laneChangeAssistWire"] + (["chestnutGpuState"] if CHESTNUT else [])
+  pub_socks = ["modelIdentity", "modelV2", "drivingModelData", "cameraOdometry", "laneChangeAssistWire"] + (["chestnutGpuState"] if CHESTNUT and not PC else [])
   pm = PubMaster(pub_socks)
   road_context_services = ["slcState", "radarTracks"] if any(
     isinstance(running, ChronosModelState) and running.has_road_context for running in (model, small_model)
@@ -545,7 +630,7 @@ def main(demo=False):
 
   publish_state = PublishState()
   params = Params()
-  chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
+  chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT and not PC else None
 
   # setup filter to track dropped frames
   frame_dropped_filter = FirstOrderFilter(0., 10., 1. / ModelConstants.MODEL_RUN_FREQ)
@@ -638,7 +723,7 @@ def main(demo=False):
       extra_intrinsics = dc.wide_road.intrinsics if has_wide_camera else dc.narrow_road.intrinsics
       model_transform_extra = get_warp_matrix(device_from_calib_euler, extra_intrinsics, True).astype(np.float32)
       for running in (model, small_model):
-        if isinstance(running, ChronosModelState):
+        if isinstance(running, ChronosModelState) or getattr(running, "uses_light_tfm", False):
           running.light_transform = light_warp_matrix(device_from_calib_euler, main_intrinsics)
       extrinsics_calibration_seen = True
 
@@ -661,6 +746,8 @@ def main(demo=False):
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    if getattr(model, "uses_light_tfm", False):
+      transforms["light_tfm"] = model.light_transform
     frame_delay = DT_MDL # compensate for time passed since the frame was captured: current_time - timestamp_eof is 50ms on average
     action_delay = DT_MDL / 2 # middle of the interval between model output (current state) and next frame (expected state)
     lat_action_t = lat_delay + frame_delay + action_delay

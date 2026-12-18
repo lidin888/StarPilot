@@ -131,7 +131,7 @@ def main(argv=None):
     env["TMPDIR"] = temporary
     staged = Path(temporary) / output.name
     command = [sys.executable, "-m", "openpilot.starpilot.models.compile", "--model-type", model_type,
-               "--model-size", "512x256", "--camera-resolutions", "1928x1208", "1344x760",
+               "--model-size", "512x256", "--camera-resolutions", "1920x1080", "1928x1208", "1344x760",
                "--behavior-version", args.version, "--output", str(staged), "--out-of-band",
                "--image-history-pipeline", args.image_history_pipeline, *source_args]
     if args.frame_skip is not None:
@@ -144,7 +144,7 @@ def main(argv=None):
                "artifact_abi": "tinygrad_single_v1_arena", "compiler_revision": revision,
                "source_sha256": before, "artifact_sha256": sha256_file(staged), "artifact_size": staged.stat().st_size,
                "execution_device": env["DEV"], "warp_device": env.get("WARP_DEV", env["DEV"]),
-               "image_history_pipeline": args.image_history_pipeline, "camera_resolutions": [[1928, 1208], [1344, 760]]}
+               "image_history_pipeline": args.image_history_pipeline, "camera_resolutions": [[1920, 1080], [1928, 1208], [1344, 760]]}
     staged.replace(output)
     receipt_path = output.with_suffix(".build.json")
     temporary_receipt = Path(temporary) / receipt_path.name

@@ -1,0 +1,58 @@
+{
+  "_comment": [
+    "Pointers to the ONNX sources used to build the MIGraphX backend artifacts (.mxr).",
+    "The .mxr files themselves are NOT committed: they are large (60MB+), machine/target",
+    "specific, and reproducible from these sources with compile_migraphx.py.",
+    "",
+    "Two build modes:",
+    "",
+    "  # (a) everything under a directory of per-model ONNX folders (this is the one that keeps the",
+    "  #     model manager's model switching working). Each folder name is matched against",
+    "  #     <name>.modelinfo.json, and the .mxr is named after that bundle's artifact.file_name, so",
+    "  #     the runtime finds exactly the graph belonging to whichever bundle is active.",
+    "  python3 compile_migraphx.py --compile-dir ONNX --output-dir ~/.comma/media/0/models",
+    "  python3 compile_migraphx.py --compile-dir ONNX --only rebellious --camera-resolutions 1920x1080",
+    "",
+    "  # (b) a single source listed below (standalone; point MIGRAPHX_MODEL_PATH at the result)",
+    "  python3 compile_migraphx.py --model driving_supercombo --output-dir models",
+    "",
+    "A model already present in the repo uses 'onnx' (relative to this file's directory);",
+    "one that is not uses 'url' + 'sha256' and is downloaded and verified first.",
+    "",
+    "Each build writes two files next to each other:",
+    "  driving_migraphx_<W>x<H>.mxr    the compiled graph",
+    "  driving_migraphx_<W>x<H>.json   the metadata the runtime needs (the source model's",
+    "                                  input_shapes/output_slices plus frame_skip), which is",
+    "                                  exactly what used to be read out of the tinygrad pkl",
+    "",
+    "With both present, USE_MIGRAPHX=1 makes ModelState skip the pkl and tinygrad entirely: no",
+    "load_oob, no warp/run_policy JIT, no tinygrad buffers or device initialisation, and the ONNX",
+    "never has to exist on the machine that runs it.",
+    "",
+    "The pkl remains only as the fallback for when the .mxr or its .json is missing."
+  ],
+  "models": {
+    "driving_supercombo": {
+      "onnx": "models/driving_supercombo.onnx",
+      "what": "Stock supercombo driving model (in-repo, 60.9 MB)",
+      "camera_resolutions": ["1920x1080"],
+      "frame_skip": 4,
+      "notes": "Takes img/big_img as a frame_skip-sampled stack, so the fused graph owns the frame-history ring."
+    },
+    "big_driving_supercombo": {
+      "url": "https://huggingface.co/commaai/openpilot_driving_models/resolve/main/3f1a78e6-9a79-4d85-b796-1cd573bd5a3a/32768/big_driving_supercombo.onnx",
+      "sha256": "be6030a8b0c6a5a0d8b77675c6f1bd652ccfc32c818fbb914b2bc4a8799345b7",
+      "size": 766137036,
+      "what": "SupercomboWithHistory - Fairy Tale Model (November 21, 2026), 766,137,036 B = 730.6 MiB",
+      "camera_resolutions": ["1920x1080"],
+      "frame_skip": 4,
+      "needs_domain_fix": true,
+      "notes": [
+        "Newest big model as of 2026-11-24 (comma PR #39415 'Fairy Tale Model').",
+        "Takes new_img (2,6,128,256) and maintains its own frame history in-graph, so the fused",
+        "graph only concatenates the two warped cameras - no ring.",
+        "Carries a custom 'org.tinygrad' domain (one no-op Contiguous node); the build strips it."
+      ]
+    }
+  }
+}

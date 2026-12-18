@@ -70,6 +70,7 @@ def test_older_cached_crumbly_does_not_override_the_bundled_rebuild(tmp_path, mo
 
 @pytest.mark.parametrize("damage", [None, "bytes", "size", "missing"])
 def test_shipped_parts_require_pinned_hash_and_size(tmp_path, monkeypatch, damage):
+  monkeypatch.setattr(manager, "PC", False)
   data = b"small isolated compiled artifact fixture"
   source = tmp_path / "source.pkl"
   source.write_bytes(data)
@@ -89,7 +90,25 @@ def test_shipped_parts_require_pinned_hash_and_size(tmp_path, monkeypatch, damag
     assert result.read_bytes() == data
 
 
+def test_pc_shipped_default_uses_migraphx_mxr(tmp_path, monkeypatch):
+  shipped = tmp_path / "shipped"
+  shipped.mkdir()
+  mxr = shipped / f"{DEFAULT_SMALL}_driving_migraphx_1920x1080.mxr"
+  mxr.write_bytes(b"mxr fixture")
+  mxr.with_name(mxr.name + ".json").write_text("{}")
+  monkeypatch.setattr(manager, "SHIPPED_MODELS", shipped)
+  monkeypatch.setattr(manager, "PC", True)
+  assert manager.shipped_default() == mxr
+  selected = manager.resolve_runtime(False, root=tmp_path / "preferences")
+  assert selected.small_id == DEFAULT_SMALL and selected.small_path == mxr
+  assert selected.small_sha256 == hashlib.sha256(b"mxr fixture").hexdigest()
+  # A missing sidecar must not be treated as a usable shipped MIGraphX model.
+  mxr.with_name(mxr.name + ".json").unlink()
+  assert manager.shipped_default() is None
+
+
 def test_shipped_default_is_verified_asynchronously_in_menu(tmp_path, monkeypatch):
+  monkeypatch.setattr(manager, "PC", False)
   data = b"isolated shipped fixture"
   source = tmp_path / "source.pkl"
   source.write_bytes(data)

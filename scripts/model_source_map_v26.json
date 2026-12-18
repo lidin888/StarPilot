@@ -435,7 +435,7 @@
   "berightthere": {
     "source_id": "berightthere",
     "input_format": "supercombo",
-    "ref": "bf74ce5448306088b4e9bc843472c39402930bc7"
+    "ref": "bf74ce544738189693dbd07266a46e63465710c1"
   },
   "remove-avgpoolv4": {
     "source_id": "remove-avgpoolv4",

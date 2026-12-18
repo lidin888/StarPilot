@@ -11,6 +11,7 @@ import numpy as np
 from tinygrad import Device, Tensor, dtypes
 
 from openpilot.cereal import log
+from openpilot.common.hardware import PC
 from openpilot.selfdrive.controls.lib.drive_helpers import MIN_SPEED, smooth_value
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import load_oob
@@ -178,6 +179,14 @@ class CatalogModelState:
   vision_input_names = ("img", "big_img")
 
   def __init__(self, cam_w: int, cam_h: int, artifact_path: Path, behavior_version: str, chestnut: bool):
+    artifact_path = Path(artifact_path)
+    self._migraphx = None
+    self.uses_light_tfm = False
+    # 标定消息到达前的兜底：单位阵让 light warp 输出可用图像，而不是全黑。
+    self.light_transform = np.eye(3, dtype=np.float32)
+    if artifact_path.suffix == ".mxr":
+      self._init_migraphx(cam_w, cam_h, artifact_path, behavior_version, chestnut)
+      return
     from openpilot.starpilot.models.compile import _detect_vision_keys, stateful_image_shapes, stateful_host_shapes
 
     artifact = load_oob(artifact_path, chestnut)
@@ -225,9 +234,63 @@ class CatalogModelState:
     self.warp_copied: str | None = "Jetlink was off when the model loaded"
     self._reset_state()
 
+  def _init_migraphx(self, cam_w: int, cam_h: int, artifact_path: Path, behavior_version: str, chestnut: bool) -> None:
+    """Run a fused MIGraphX artifact (.mxr + .json sidecar) with no tinygrad load."""
+    from openpilot.selfdrive.modeld.migraphx_policy import MIGraphXPolicy, migraphx_available
+    if not migraphx_available():
+      raise ValueError("MIGraphX runtime is unavailable")
+    if chestnut and not PC:
+      raise ValueError("MIGraphX artifacts are for PC/AMD small models only")
+    from openpilot.starpilot.models.local_models import load_mxr_sidecar
+    camera = load_mxr_sidecar(artifact_path).get("camera_resolution") or [1920, 1080]
+    if [cam_w, cam_h] != [int(camera[0]), int(camera[1])]:
+      # 拒绝加载：跑错分辨率的融合图会把错误大小的相机 buffer 喂进图里，宁可走小模型兜底。
+      raise ValueError(f"MIGraphX model is compiled for {camera[0]}x{camera[1]} "
+                       f"but the camera stream is {cam_w}x{cam_h}")
+    policy = MIGraphXPolicy(str(artifact_path), get_nv12_info(cam_w, cam_h)[3])
+    self._migraphx = policy
+    self.uses_light_tfm = bool(getattr(policy, "use_light_tfm", False))
+    self.chestnut = bool(chestnut)
+    self.behavior_version = behavior_version
+    self.model_type = "supercombo"
+    self.metadata = {"model": {"input_shapes": policy.input_shapes, "output_slices": policy.output_slices}}
+    self.policy_order = []
+    self.frame_skip = policy.frame_skip
+    self.image_history_pipeline = "policy"
+    self.warp_input_keys = ()
+    self.policy_input_keys = ()
+    self.run_policy = None
+    self.warp_enqueue = None
+    self.onnx_history = policy.is_history
+    self.queue_device = "MIGraphX"
+    self.warp_device = "MIGraphX"
+    self._mapped_camera_transforms = False
+    self.policy_input_shapes = policy.input_shapes
+    self.output_slices = policy.output_slices
+    self.road_key, self.wide_key = "img", "big_img"
+    self.desire_key = next((key for key in policy.input_shapes if key.startswith("desire")), "desire_pulse")
+    self.parser = Parser()
+    self.aux_parser = Parser(ignore_missing=True)
+    self.frame_buf_size = get_nv12_info(cam_w, cam_h)[3]
+    self.camera_warp_descriptor = None
+    self.warp_copied = None
+    self.last_warp = None
+    self._pending_frame = None
+    self._last_shared_warp = None
+    self._blob_cache = {}
+    self.prev_desire = np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)
+    self.npy = {"desire": np.zeros((1, ModelConstants.DESIRE_LEN), dtype=np.float32)}
+    if not policy.is_history and "features_buffer" in policy.input_shapes:
+      feat_shape = policy.input_shapes["features_buffer"]
+      feat_dim = int(np.prod(feat_shape[2:])) if len(feat_shape) > 2 else int(feat_shape[-1])
+      self.npy["prev_feat"] = np.zeros((1, feat_dim), dtype=np.float32)
+
   def move_warp_output(self, coherent_warp: Callable[[Any], None]) -> None:
     """On a comma, move this warp's output to memory the CPU reads cached with `coherent_warp` (Jetlink's
     make_coherent), for the link to send from. Before warmup(), whose first call links the warp to its address."""
+    if self._migraphx is not None:
+      self.warp_copied = "MIGraphX policy has no tinygrad warp"
+      return
     output = getattr(getattr(self.warp_enqueue, "captured", None), "ret", None)
     if not isinstance(output, Tensor):
       self.warp_copied = "warp has no captured Tensor output"
@@ -308,6 +371,13 @@ class CatalogModelState:
 
   def warmup(self) -> None:
     frames = {name: np.zeros(self.frame_buf_size, dtype=np.uint8) for name in self.vision_input_names}
+    if self._migraphx is not None:
+      inputs = {"desire_pulse": np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)}
+      transforms = dict.fromkeys(self.vision_input_names, np.eye(3, dtype=np.float32))
+      if self.uses_light_tfm:
+        transforms["light_tfm"] = np.eye(3, dtype=np.float32)
+      self.run(frames, transforms, inputs)
+      return
     self._blob_cache.update({(name, frame.ctypes.data): Tensor(frame, device=self.warp_device).realize()
                              for name, frame in frames.items()})
     inputs = {"desire_pulse": np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)}
@@ -394,9 +464,60 @@ class CatalogModelState:
       self.last_warp = None
       raise
 
+  @staticmethod
+  def _frame_pointer(buf: Any) -> int:
+    if isinstance(buf, np.ndarray):
+      return buf.ctypes.data
+    return np.frombuffer(buf.data, dtype=np.uint8).ctypes.data
+
+  def _run_migraphx(self, bufs: dict, transforms: dict[str, np.ndarray], inputs: dict[str, np.ndarray],
+                    after_enqueue: Callable[[], None] | None = None,
+                    timing: 'CatalogInferenceTiming | None' = None) -> dict[str, np.ndarray]:
+    """Run one frame through the fused MIGraphX graph; history/rings live inside the policy object."""
+    try:
+      policy = self._migraphx
+      road_ptr, wide_ptr = (self._frame_pointer(bufs[name]) for name in self.vision_input_names)
+      tfm = np.asarray(transforms["img"], dtype=np.float32)
+      big_tfm = np.asarray(transforms["big_img"], dtype=np.float32)
+      vec = np.asarray(inputs.get("desire_pulse", np.zeros(ModelConstants.DESIRE_LEN, dtype=np.float32)), dtype=np.float32).reshape(-1)
+      if policy.is_history:
+        desire = vec
+      else:
+        desire = vec.copy()
+        desire[0] = 0
+        pulse = np.where(desire - self.prev_desire > .99, desire, 0)
+        self.prev_desire[:] = desire
+        desire = pulse
+      traffic = np.asarray(inputs.get("traffic_convention", np.zeros(2, dtype=np.float32)), dtype=np.float32)
+      action_t = np.asarray(inputs.get("action_t", np.zeros(2, dtype=np.float32)), dtype=np.float32)
+      prev_feat = self.npy.get("prev_feat")
+      light_tfm = transforms.get("light_tfm")
+      if timing is not None:
+        timing.mark()
+      output = policy.run(road_ptr, wide_ptr, tfm, big_tfm, desire, traffic, action_t, prev_feat, light_tfm=light_tfm)
+      if after_enqueue is not None:
+        after_enqueue()
+      if timing is not None:
+        timing.mark()
+      if not np.isfinite(output).all():
+        raise ValueError("catalog model output not finite")
+      parsed = self._parse([output])
+      if not REQUIRED_OUTPUTS <= parsed.keys() or not all(np.isfinite(value).all() for value in parsed.values()):
+        raise ValueError("catalog model parsed outputs invalid")
+      if os.getenv("SEND_RAW_PRED"):
+        parsed["raw_pred"] = output
+      if timing is not None:
+        timing.mark()
+      return parsed
+    except Exception:
+      self.last_warp = None
+      raise
+
   def run(self, bufs: dict, transforms: dict[str, np.ndarray], inputs: dict[str, np.ndarray],
           after_enqueue: Callable[[], None] | None = None, *, shared_warp: SharedCameraWarp | None = None,
           timing: 'CatalogInferenceTiming | None' = None) -> dict[str, np.ndarray]:
+    if self._migraphx is not None:
+      return self._run_migraphx(bufs, transforms, inputs, after_enqueue, timing)
     try:
       if timing is None:
         return self.finish(self.enqueue(bufs, transforms, inputs, after_enqueue, shared_warp=shared_warp))

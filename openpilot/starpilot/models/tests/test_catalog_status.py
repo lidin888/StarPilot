@@ -19,12 +19,21 @@ class TestModelCatalogStatus(unittest.TestCase):
     self.assertEqual(entry.model_id, DEFAULT_SMALL)
     source = Path(__file__).resolve().parents[4] / entry.source_path
     from openpilot.common.file_chunker import get_existing_chunks
+    chunk_manifest = source.with_name(source.name + '.chunkmanifest')
     digest = hashlib.sha256()
-    for part in get_existing_chunks(source)[1:]:
-      with part.open('rb') as stream:
-        while block := stream.read(1024 * 1024):
-          digest.update(block)
-    self.assertEqual(digest.hexdigest(), entry.source_sha256)
+    if chunk_manifest.exists():
+      for part in get_existing_chunks(source)[1:]:
+        with part.open('rb') as stream:
+          while block := stream.read(1024 * 1024):
+            digest.update(block)
+      self.assertEqual(digest.hexdigest(), entry.source_sha256)
+    else:
+      # PC builds use the tracked ch3 ONNX source compiled to MIGraphX instead of the pkl chunks.
+      onnx_source = Path(__file__).resolve().parents[4] / 'openpilot/selfdrive/modeld/models/ch3_driving_supercombo.onnx'
+      self.assertTrue(onnx_source.is_file())
+      manifest_row = next(row for row in json.loads(CATALOG_PATH.read_text())['models'] if row['id'] == DEFAULT_SMALL)
+      digest = hashlib.sha256(onnx_source.read_bytes()).hexdigest()
+      self.assertEqual(digest, manifest_row['source_sha256']['ch3_driving_supercombo.onnx'])
     self.assertEqual(resolve_selection("rdf43").version, "v15")
     self.assertEqual((entry.model_id, entry.name, entry.version), ("ch3", "Scarab", "v16"))
     with self.assertRaises(ValueError):

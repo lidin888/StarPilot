@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
 import fcntl
 import hashlib
 import json
@@ -21,6 +22,7 @@ import uuid
 from collections.abc import Callable
 from urllib.request import urlopen
 
+from openpilot.starpilot.models import onnx_sources
 from openpilot.starpilot.models.chronos_plan import CHRONOS_FORMAT, CHRONOS_RELEASES, ROAD_CONTEXT_FORMAT, WARP_PART_SIZES
 from openpilot.starpilot.models.catalog import (
   ARTIFACT_ABI, BUNDLED_CURRENT, BY_ID, CATALOG_PATH, COMPILER_REVISION, DEFAULT_SMALL, DEFAULT_SMALL_SHA256,
@@ -30,6 +32,13 @@ from openpilot.starpilot.models.catalog import (
 RESOURCE_URL = "https://huggingface.co/buckets/StarPilot-Driving/StarPilot-Resources/resolve"
 from openpilot.common.hardware import PC
 from openpilot.starpilot.storage import starpilot_storage_root
+
+# PC(AMD/CL) 无法运行远端目录里的 QCOM 预编译模型；在线模型目录默认打开，
+# 但 PC 上的在线模型统一走 ONNX 源文件下载 + 本地 MIGraphX 编译（不下载设备侧预编译产物）。
+# 设 SP_DISABLE_ONLINE_MODELS=1 可在 PC 上临时关闭在线模型目录。
+ONLINE_MODELS_DISABLED = PC and os.environ.get("SP_DISABLE_ONLINE_MODELS", "").strip().lower() in {"1", "true", "yes", "on"}
+ONNX_SOURCES_ENABLED = PC
+MIGRAPHX_FORMAT = "migraphx_fused_v1"
 
 _HOST_MODELS = os.environ.get("STARPILOT_MODEL_DIR", "") if PC else ""
 ROOT = (Path(_HOST_MODELS) if _HOST_MODELS else starpilot_storage_root() / "models" if PC else Path("/data/models")) / GENERATION
@@ -211,7 +220,14 @@ def dom_laboratory_catalog() -> dict[str, dict]:
 
 
 
-def catalog(root: Path = ROOT) -> dict[str, dict]:
+def _catalog_identity(root: Path) -> tuple:
+  from openpilot.starpilot.models.local_models import local_manifest_identity
+  return (_document_identity(CATALOG_PATH), _document_identity(root / "catalog.json"),
+          _document_identity(DOM_CATALOG_PATH), local_manifest_identity(root), ONLINE_MODELS_DISABLED)
+
+
+@lru_cache(maxsize=8)
+def _cached_catalog(root: Path, identity: tuple) -> dict[str, dict]:
   base = validate_manifest(read_json(CATALOG_PATH))
   try:
     base.update(validate_manifest(read_json(root / "catalog.json")))
@@ -222,7 +238,20 @@ def catalog(root: Path = ROOT) -> dict[str, dict]:
     if mid in base and 'amd' not in base[mid].get('accelerator_artifacts', {}):
       base[mid] = {**base[mid], 'model_lab_eligible': True,
                    'accelerator_artifacts': {**base[mid].get('accelerator_artifacts', {}), 'amd': artifact}}
+  # Local models live in an independent namespace and never shadow official entries.
+  from openpilot.starpilot.models.local_models import local_catalog
+  if ONLINE_MODELS_DISABLED:
+    # PC 上远端 manifest 是设备侧预编译产物，只保留内置模型，本地模型在下面另行并入。
+    base = {mid: row for mid, row in base.items() if mid in (DEFAULT_SMALL, BUNDLED_CURRENT)}
+  base.update(local_catalog(root, base_ids=set(base)))
   return base
+
+
+def catalog(root: Path = ROOT) -> dict[str, dict]:
+  # Parsing and validating the manifests takes hundreds of milliseconds; the snapshot
+  # path asks for the catalog once per model entry, so cache until a catalog file changes.
+  root = Path(root)
+  return {mid: dict(row) for mid, row in _cached_catalog(root, _catalog_identity(root)).items()}
 
 
 def preferences(root: Path = ROOT) -> dict:
@@ -254,6 +283,12 @@ def artifact_path(model_id: str, root: Path = ROOT, variant: str = "standard") -
     raise ModelError("Unknown downloadable model")
   if variant not in ("standard", "amd") or (variant == "amd" and entries[model_id].uses_external_gpu):
     raise ModelError("Unknown model artifact variant")
+  row = catalog(root).get(model_id, {})
+  if row.get("artifact_format") == MIGRAPHX_FORMAT:
+    filename = row.get("artifact_filename")
+    if variant != "standard" or not isinstance(filename, str) or not filename.endswith(".mxr") or "/" in filename or "\\" in filename:
+      raise ModelError("Invalid MIGraphX artifact")
+    return root / model_id / filename
   if variant == 'amd':
     artifact = artifact_entry(model_id, catalog(root), variant)
     if artifact.get('_source_contract') == 'dom_v25_protocol5':
@@ -281,7 +316,18 @@ def verified_artifact(model_id: str, entries: dict[str, dict], root: Path = ROOT
       return None
     with path.open("rb") as stream:
       digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return path if digest == row["artifact_sha256"] else None
+    if digest != row["artifact_sha256"]:
+      return None
+    if row.get("artifact_format") == MIGRAPHX_FORMAT:
+      sidecar = path.with_name(path.name + ".json")
+      if sidecar.is_symlink() or not sidecar.is_file():
+        return None
+      if row.get("sidecar_sha256"):
+        with sidecar.open("rb") as stream:
+          sidecar_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if sidecar.stat().st_size != row.get("sidecar_size") or sidecar_digest != row["sidecar_sha256"]:
+          return None
+    return path
   except OSError:
     return None
 
@@ -304,7 +350,21 @@ def jetlink_active_big(entries: dict[str, dict], pick: dict | None) -> tuple[str
   return mid, f"{name} · from the Jetlink app" if isinstance(name, str) and name else "Jetlink app's choice"
 
 
+def shipped_mxr_default() -> Path | None:
+  """PC uses the fused MIGraphX graph built from the tracked ONNX source."""
+  mxr = SHIPPED_MODELS / f"{DEFAULT_SMALL}_driving_migraphx_1920x1080.mxr"
+  sidecar = mxr.with_name(mxr.name + ".json")
+  try:
+    if mxr.is_file() and not mxr.is_symlink() and mxr.stat().st_size > 0 and sidecar.is_file() and not sidecar.is_symlink():
+      return mxr
+  except OSError:
+    pass
+  return None
+
+
 def shipped_default() -> Path | None:
+  if PC:
+    return shipped_mxr_default()
   from openpilot.common.file_chunker import materialize_file_chunked
 
   try:
@@ -370,9 +430,16 @@ def resolve_runtime(chestnut_available: bool, *, root: Path = ROOT, randomize: b
     raise ModelError("Shipped Scarab is missing or corrupt; reinstall the validated model package")
   big_path = verified_artifact(big, entries, root) if big not in ("", BUNDLED_CURRENT) and chestnut_available else None
   allow_big = chestnut_available and big_path is not None
+  expected_small_sha256 = None
+  if small_path is not None:
+    if shipped and small_path.suffix == ".mxr":
+      with small_path.open("rb") as stream:
+        expected_small_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    else:
+      expected_small_sha256 = DEFAULT_SMALL_SHA256 if shipped else entries[small]["artifact_sha256"]
   return RuntimeSelection(small, small_path, entries[small]["version"], big, big_path,
                           entries[big]["version"] if big in entries else "current", allow_big,
-                          (DEFAULT_SMALL_SHA256 if shipped else entries[small]["artifact_sha256"]) if small_path is not None else None,
+                          expected_small_sha256,
                           entries[big]["artifact_sha256"] if big_path is not None else None)
 
 
@@ -403,9 +470,207 @@ class ModelManager:
     self.verifying: dict[str, tuple] = {}
     self.verify_worker: threading.Thread | None = None
     self.verify_closed = False
+    self.onnx_thread: threading.Thread | None = None
+    self.onnx_refresh_thread: threading.Thread | None = None
+    self.onnx_refreshing = False
+    self.onnx_refresh_error = ""
+    self._onnx_refresh_requested_at = 0.0
+
+  def _onnx_job_busy(self) -> bool:
+    return self.onnx_thread is not None and self.onnx_thread.is_alive()
+
+  def _read_onnx_job(self) -> dict:
+    job = onnx_sources.read_job(self.root)
+    if job is None:
+      return {"schemaVersion": 1, "jobId": "", "operation": "", "model": "", "state": "idle",
+              "progress": "", "detail": {}, "startedAt": 0, "finishedAt": 0, "error": ""}
+    if job.get("state") == "running" and not self._onnx_job_busy():
+      job = {**job, "state": "interrupted", "progress": "Previous ONNX job was interrupted",
+             "error": "Previous ONNX job was interrupted"}
+      try:
+        onnx_sources.write_job(self.root, job)
+      except OSError:
+        pass
+    return job
+
+  def _onnx_opener(self):
+    # Injected test/custom openers keep working; default urlopen is replaced by
+    # the proxy-aware opener so downloading works without shell proxy exports.
+    return self.opener if self.opener is not urlopen else onnx_sources.open_url
+
+  @staticmethod
+  def _pc_onnx_unavailable_reason(model_id: str, inventory: dict | None) -> str:
+    src = onnx_sources.load_source_map().get(model_id)
+    source_id = src.get("source_id") if isinstance(src, dict) and isinstance(src.get("source_id"), str) else model_id
+    files = list(((inventory or {}).get("sources") or {}).get(source_id, []))
+    if isinstance(src, dict) and (src.get("input_format") or "supercombo") != "supercombo":
+      return "PC supports single-file supercombo ONNX only (split model)"
+    if files:
+      roles = {onnx_sources._role_for(str(item.get("name", ""))) for item in files if isinstance(item, dict)}
+      if "supercombo" not in roles:
+        return "PC supports single-file supercombo ONNX only (split model)"
+    if inventory is None:
+      return "Refresh the online model list to check the ONNX source"
+    return "ONNX source is not archived online"
+
+  def _onnx_refresh_worker(self, inventory: bool = True) -> None:
+    error_text = ""
+    if inventory:
+      try:
+        onnx_sources.refresh_inventory(self.root, opener=self._onnx_opener())
+      except Exception as error:
+        error_text = str(error)[:300]
+    if self.refresh_catalog and not ONLINE_MODELS_DISABLED and not error_text:
+      # PC 上更新在线模型目录（远端 model_names manifest）；刷新 ONNX 清单时顺带更新。
+      try:
+        self._refresh()
+      except Exception as error:
+        logging.warning("Could not refresh online model catalog: %s", error)
+        error_text = str(error)[:300]
+      else:
+        try:
+          # 按 PKL 重建脚本的 ref/source_url 关系补查上游 comma 仓库归档的 ONNX 源。
+          onnx_sources.refresh_upstream_index(self.root, opener=self._onnx_opener(), force=inventory)
+        except Exception as error:
+          logging.warning("Could not refresh upstream ONNX index: %s", error)
+    self.onnx_refresh_error = error_text
+    self.onnx_refreshing = False
+
+  def _start_onnx_refresh(self, *, force: bool = False, inventory: bool = True) -> bool:
+    if not ONNX_SOURCES_ENABLED or self.onnx_refreshing:
+      return False
+    if self.onnx_refresh_thread is not None and self.onnx_refresh_thread.is_alive():
+      return False
+    if not force:
+      if inventory:
+        cached = onnx_sources.load_inventory(self.root)
+        if onnx_sources.inventory_fresh(cached):
+          return False
+      now = time.monotonic()
+      if now - self._onnx_refresh_requested_at < 30:
+        return False
+      self._onnx_refresh_requested_at = now
+    self.onnx_refreshing = True
+    self.onnx_refresh_error = ""
+    self.onnx_refresh_thread = threading.Thread(target=self._onnx_refresh_worker, args=(inventory,),
+                                               name="onnx-inventory-refresh", daemon=True)
+    self.onnx_refresh_thread.start()
+    return True
+
+  def _refresh_onnx_if_needed(self) -> None:
+    if ONNX_SOURCES_ENABLED and self.refresh_catalog:
+      self._start_onnx_refresh(force=False)
+
+  def _load_onnx_entry(self, model_id: str) -> dict:
+    inventory = onnx_sources.load_inventory(self.root)
+    if inventory is None:
+      raise ModelError("Refresh the online ONNX list first")
+    from openpilot.starpilot.models.local_models import local_catalog
+    local_rows = local_catalog(self.root, base_ids=set(catalog(self.root)))
+    entries = {entry["id"]: entry for entry in onnx_sources.build_entries(self.root, inventory=inventory, local_rows=local_rows)}
+    entry = entries.get(model_id)
+    if entry is None:
+      raise ModelError("Unknown ONNX model")
+    return entry
+
+  def _start_onnx_job(self, operation: str, model_id: str, entry: dict) -> None:
+    job = onnx_sources.make_job(operation, model_id)
+    if operation == "download":
+      job["progress"] = f"{entry['name']}: 0%"
+      job["detail"] = {"phase": "downloading", "received": 0, "total": int(entry.get("size") or 0), "rate": 0}
+    onnx_sources.write_job(self.root, job)
+
+    def publish() -> None:
+      onnx_sources.write_job(self.root, job)
+
+    def worker() -> None:
+      try:
+        if operation == "download":
+          last = [0.0, -1]
+
+          def download_progress(detail: dict) -> None:
+            received, total = int(detail.get("received") or 0), int(detail.get("total") or 0)
+            percent = received * 100 // total if total else 0
+            now = time.monotonic()
+            if now - last[0] < 0.5 and percent == last[1]:
+              return
+            last[0], last[1] = now, percent
+            rate = int(detail.get("rate") or 0)
+            job["detail"] = {**detail, "phase": detail.get("phase", "downloading")}
+            speed = onnx_sources.format_rate(rate)
+            job["progress"] = (f"{entry['name']}: {percent}% · {speed}" if total and speed else
+                               f"{entry['name']}: {percent}%" if total else "Downloading ONNX")
+            publish()
+
+          onnx_sources.download_source(self.root, entry, opener=self._onnx_opener(), on_progress=download_progress)
+          job["progress"] = "ONNX downloaded"
+        else:
+          def compile_progress(detail: dict) -> None:
+            job["detail"] = dict(detail)
+            job["progress"] = f"Compiling {entry['name']} ({detail.get('backend', '')})"
+            publish()
+
+          onnx_sources.compile_source(self.root, model_id, on_progress=compile_progress)
+          job["progress"] = "ONNX compiled"
+        job["state"] = "completed"
+        job["finishedAt"] = time.time()
+      except Exception as error:
+        job["state"] = "failed"
+        job["error"] = str(error)[:500]
+        job["progress"] = str(error)[:300]
+        job["finishedAt"] = time.time()
+      finally:
+        try:
+          onnx_sources.write_job(self.root, job)
+        except OSError:
+          pass
+
+    self.onnx_thread = threading.Thread(target=worker, name=f"onnx-{operation}-{model_id}", daemon=True)
+    self.onnx_thread.start()
+
+  def _onnx_action(self, action: str, model_id: str) -> dict:
+    self._require_parked()
+    if self._job_busy():
+      raise ModelError("Wait for the model download to finish")
+    if self._onnx_job_busy():
+      raise ModelError("Wait for the current ONNX job to finish")
+    entry = self._load_onnx_entry(model_id)
+    if action == "download_onnx":
+      if not entry["available"]:
+        raise ModelError(entry.get("reason") or "ONNX source is not available")
+      if entry["downloaded"]:
+        return {"message": "ONNX source already downloaded"}
+      self._start_onnx_job("download", model_id, entry)
+      return {"message": "Downloading ONNX source"}
+    if action == "compile_onnx":
+      if not entry["available"]:
+        raise ModelError(entry.get("reason") or "ONNX source is not available")
+      if not entry["downloaded"]:
+        raise ModelError("Download the ONNX source first")
+      self._start_onnx_job("compile", model_id, entry)
+      return {"message": "Compiling ONNX source"}
+    if action == "delete_onnx":
+      removed = onnx_sources.delete_source(self.root, model_id)
+      return {"message": "ONNX source deleted" if removed else "No downloaded ONNX source"}
+    raise ModelError("Unknown ONNX action")
 
   def _refresh_if_needed(self) -> None:
-    if not self.refresh_catalog or not self._can_download():
+    if ONLINE_MODELS_DISABLED or not self.refresh_catalog:
+      return
+    if ONNX_SOURCES_ENABLED:
+      # PC: periodically refresh the online catalog manifest (new models) in the background;
+      # the ONNX inventory itself refreshes on its own 6h TTL via _refresh_onnx_if_needed().
+      if not self.parked():
+        return
+      now = time.monotonic()
+      if self.last_refresh_attempt is not None and now - self.last_refresh_attempt < 300:
+        return
+      if self.onnx_refreshing or (self.onnx_refresh_thread is not None and self.onnx_refresh_thread.is_alive()):
+        return
+      self.last_refresh_attempt = now
+      self._start_onnx_refresh(force=True, inventory=False)
+      return
+    if not self._can_download():
       return
     now = time.monotonic()
     if self.last_refresh_attempt is not None and now - self.last_refresh_attempt < 300:
@@ -541,6 +806,8 @@ class ModelManager:
       logging.exception("Could not save model verification for %s", mid)
 
   def _snapshot_installed(self, mid: str, row: dict, variant: str = "standard") -> tuple[bool, bool]:
+    if PC and mid == DEFAULT_SMALL and variant == "standard" and shipped_mxr_default() is not None:
+      return True, False
     if mid == DEFAULT_SMALL and variant == "standard" and self._signature(mid, row, variant) is None:
       row = {**row, "shipped": True, "artifact_sha256": DEFAULT_SMALL_SHA256, "artifact_size": DEFAULT_SMALL_SIZE}
     artifact = artifact_entry(mid, {mid: row}, variant)
@@ -550,6 +817,11 @@ class ModelManager:
     if signature is None or signature[7] or signature[2] != artifact["artifact_size"]:
       return False, False
     key = f"{mid}:{variant}"
+    # Local user artifacts are small and verified synchronously so they are immediately selectable.
+    if row.get("local"):
+      if self.checked.get(key, (None,))[0] != signature:
+        self.checked[key] = (signature, verified_artifact(mid, {mid: row}, self.root, variant) is not None)
+      return self.checked[key][1], False
     checked = self.checked.get(key)
     if checked is not None and checked[0] == signature:
       return checked[1], False
@@ -638,7 +910,11 @@ class ModelManager:
     # Read live transport state on its owning thread. These flags are display-only.
     with self.lock:
       self._refresh_if_needed()
+      self._refresh_onnx_if_needed()
       parked = self.parked()
+      if ONLINE_MODELS_DISABLED or PC:
+        # PC cannot run the device-side prebuilt artifacts; online models use ONNX + local compile.
+        return parked, False
       return parked, parked or (self.download_allowed is not None and self.download_allowed())
 
   def snapshot(self) -> dict:
@@ -647,9 +923,12 @@ class ModelManager:
 
   def read_snapshot(self, parked: bool, downloads: bool) -> dict:
     with self.lock:
+      downloads = downloads and not ONLINE_MODELS_DISABLED and not PC
       from openpilot.starpilot.models.laboratory import configuration
       # Reuse only the display metadata. Actions and artifact checks still read live state.
-      identities = MODEL_RUNNER_REVISION, tuple(_document_identity(path) for path in (CATALOG_PATH, self.root / "catalog.json", DOM_CATALOG_PATH))
+      from openpilot.starpilot.models.local_models import local_catalog, local_manifest_identity
+      identities = MODEL_RUNNER_REVISION, tuple(_document_identity(path) for path in (CATALOG_PATH, self.root / "catalog.json", DOM_CATALOG_PATH)), \
+                   local_manifest_identity(self.root)
       if identities != getattr(self, "_display_identities", None):
         self._display_entries = catalog(self.root)
         self._display_identities = identities
@@ -662,11 +941,40 @@ class ModelManager:
       jetlink_big = owner.chooses_big(jetlink)
       active_big, big_none = (jetlink_active_big(entries, owner.pick()) if jetlink_big else
                               (prefs["big"], "None — always use Active Small"))
+      onnx_job = self._read_onnx_job() if ONNX_SOURCES_ENABLED else {
+        "schemaVersion": 1, "jobId": "", "operation": "", "model": "", "state": "idle",
+        "progress": "", "detail": {}, "startedAt": 0, "finishedAt": 0, "error": ""}
+      onnx_running = ONNX_SOURCES_ENABLED and onnx_job.get("state") == "running" and self._onnx_job_busy()
+      onnx_items: dict[str, dict] = {}
+      onnx_inventory: dict | None = None
+      if ONNX_SOURCES_ENABLED:
+        onnx_inventory = onnx_sources.load_inventory(self.root)
+        if onnx_inventory is not None:
+          local_rows = local_catalog(self.root, base_ids=set(entries))
+          onnx_items = {item["id"]: item for item in onnx_sources.build_entries(self.root, inventory=onnx_inventory, local_rows=local_rows)}
       models = []
+      count = 0
       for mid, row in entries.items():
         installed, checking = self._snapshot_installed(mid, row)
+        count += bool(installed)
+        if ONNX_SOURCES_ENABLED and mid in onnx_items:
+          # PC 在线模型目录里该模型由下面的 ONNX 源行承载（下载 ONNX -> MIGraphX 编译），不下载设备侧预编译产物。
+          continue
+        if ONNX_SOURCES_ENABLED and not row.get("local") and mid not in (DEFAULT_SMALL, BUNDLED_CURRENT):
+          # PC 只保留单文件 supercombo ONNX + MIGraphX 的在线模型；旧 split（双模型/三模型）直接隐藏，不列入目录。
+          src = onnx_sources.load_source_map().get(mid)
+          if isinstance(src, dict) and (src.get("input_format") or "supercombo") != "supercombo":
+            continue
         requires_gpu = bool(row.get("uses_external_gpu"))
         published = "artifact_sha256" in row
+        download_available = published
+        unavailable_reason = ("" if installed else "Checking artifact" if checking else
+                              "Download required" if published else f"{GENERATION} download not published")
+        if ONNX_SOURCES_ENABLED and not row.get("local") and mid not in (DEFAULT_SMALL, BUNDLED_CURRENT):
+          # PC 不能运行设备侧预编译产物；没有可用 ONNX 源的在线模型在 PC 上标记为不可用。
+          download_available = False
+          if not installed:
+            unavailable_reason = self._pc_onnx_unavailable_reason(mid, onnx_inventory)
         models.append({"value": mid, "label": row["name"], "version": row["version"], "series": row.get("series", ""),
                        "released": row.get("released", ""), "communityFavorite": bool(row.get("community_favorite")),
                        "upstreamMaster": row.get("op_master") is True,
@@ -675,30 +983,78 @@ class ModelManager:
                        "builtin": mid == DEFAULT_SMALL,
                        "requiresGpu": requires_gpu, "gpuAvailable": gpu or not requires_gpu, "small": not requires_gpu,
                        "selectable": onnx_sha256(row) is not None if requires_gpu and jetlink_big else installed,
-                       "downloadAvailable": published, "artifactSize": row.get("artifact_size", 0),
-                       "unavailableReason": "" if installed else "Checking artifact" if checking else
-                       "Download required" if published else f"{GENERATION} download not published"})
-      count = sum(bool(row["installed"]) for row in models)
+                       "local": bool(row.get("local")), "sourceKind": row.get("source_kind", ""),
+                       "removable": bool(row.get("local") or row.get("removable", False)),
+                       "downloadAvailable": download_available, "artifactSize": row.get("artifact_size", 0),
+                       "unavailableReason": unavailable_reason})
+      if ONNX_SOURCES_ENABLED and onnx_inventory is not None:
+        for item in onnx_items.values():
+          running_download = onnx_running and onnx_job.get("operation") == "download" and onnx_job.get("model") == item["id"]
+          running_compile = onnx_running and onnx_job.get("operation") == "compile" and onnx_job.get("model") == item["id"]
+          progress = onnx_job.get("progress", "") if running_download or running_compile else ""
+          percent, rate = 0, 0
+          if running_download:
+            detail = onnx_job.get("detail") if isinstance(onnx_job.get("detail"), dict) else {}
+            received, total = detail.get("received"), detail.get("total")
+            if type(received) is int and type(total) is int and total > 0:
+              percent = max(0, min(100, received * 100 // total))
+            rate_value = detail.get("rate")
+            if type(rate_value) in (int, float) and rate_value >= 0:
+              rate = int(rate_value)
+          big = bool(item.get("big"))
+          models.append({
+            "value": f"onnx:{item['id']}", "label": f"{item['name']} (ONNX)", "version": item["version"],
+            "series": item.get("series", ""), "released": item.get("released", ""), "communityFavorite": False,
+            "upstreamMaster": False, "userFavorite": False, "blacklisted": False,
+            "installed": False, "checking": False, "builtin": False,
+            "requiresGpu": big, "gpuAvailable": True, "small": not big, "profiles": ["big"] if big else ["small"],
+            "selectable": False, "local": False, "sourceKind": "onnx", "removable": False,
+            "downloadAvailable": False, "artifactSize": item["size"],
+            "unavailableReason": item.get("reason", ""),
+            "onnx": True, "onnxModelId": item["id"], "onnxSourceId": item["source_id"],
+            "onnxInputFormat": item["input_format"], "onnxAvailable": item["available"],
+            "onnxDownloaded": item["downloaded"], "onnxCompiled": item["compiled"],
+            "onnxCompiledModel": item["compiled_model_id"] if item["compiled"] else "",
+            "onnxSize": item["size"], "onnxBig": item["big"],
+            "onnxCompileBackend": "migraphx",
+            "onnxDownloading": running_download, "onnxCompiling": running_compile,
+            "onnxProgress": progress, "onnxPercent": percent, "onnxRate": rate,
+          })
+      base_total = len(models)
       return {"schemaVersion": 1, "models": models, "activeSmallModel": prefs["small"], "activeBigModel": active_big,
               "jetlinkBig": jetlink_big, "bigNoneLabel": big_none, "laboratory": configuration(self.root),
               "currentModel": prefs["big"] if gpu and prefs["big"] else prefs["small"], "userFavorites": prefs["userFavorites"],
               "sortMode": prefs["sortMode"], "randomizer": prefs["randomizer"], "blacklistedModels": prefs["blacklistedModels"],
-              "summary": {"total": len(models), "installed": count, "missing": len(models)-count},
+              "summary": {"total": base_total, "installed": count, "missing": base_total-count},
               "jobId": job.get("jobId", ""), "cancelRequested": job.get("cancelRequested", False),
               "downloadVariant": job.get("variant", "standard"),
               "modelToDownload": job.get("model", ""), "downloadAll": job.get("downloadAll", False),
               "downloading": job["downloading"], "refreshing": job["refreshing"], "progress": job.get("progress", ""),
               "downloadProgress": self._download_progress(job),
+              "onnxRefreshing": self.onnx_refreshing if ONNX_SOURCES_ENABLED else False,
+              "onnxRefreshError": self.onnx_refresh_error if ONNX_SOURCES_ENABLED else "",
+              "onnxBusy": onnx_running,
+              "onnxJobModel": onnx_job.get("model", "") if onnx_running else "",
+              "onnxJobOperation": onnx_job.get("operation", "") if onnx_running else "",
+              "onnxProgress": onnx_job.get("progress", "") if onnx_running else "",
+              "onnxError": onnx_job.get("error", "") if onnx_job.get("state") == "failed" else "",
+              "onnxFailedModel": onnx_job.get("model", "") if onnx_job.get("state") == "failed" else "",
+              "onnxFailedOperation": onnx_job.get("operation", "") if onnx_job.get("state") == "failed" else "",
               "isOnroad": not parked, "gpuAvailable": gpu, "jetlink": jetlink,
               "capabilities": {"configureLaboratory": not job["downloading"], "select": True, "download": downloads,
                                "downloadAll": downloads, "cancel": True,
-                               "jetlink": parked, "refresh": downloads, "favorites": True, "delete": parked, "randomizer": True, "exclusions": True}}
+                               "jetlink": parked, "refresh": downloads or ONNX_SOURCES_ENABLED,
+                               "download_onnx": ONNX_SOURCES_ENABLED, "compile_onnx": ONNX_SOURCES_ENABLED,
+                               "delete_onnx": ONNX_SOURCES_ENABLED,
+                               "favorites": True, "delete": parked, "randomizer": True, "exclusions": True}}
 
   def _require_parked(self) -> None:
     if not self.parked():
       raise ModelError("Turn the vehicle off before changing driving models")
 
   def _can_download(self) -> bool:
+    if ONLINE_MODELS_DISABLED or PC:
+      return False
     return (self.download_allowed or self.parked)()
 
   def _require_download_allowed(self) -> None:
@@ -709,6 +1065,15 @@ class ModelManager:
     if not isinstance(payload, dict):
       raise ModelError("Invalid model request")
     with self.lock:
+      if action == "refresh_manifest" and ONNX_SOURCES_ENABLED:
+        if set(payload) - {"allowGpuWithoutGpu"}:
+          raise ModelError("Invalid download request")
+        started = self._start_onnx_refresh(force=True)
+        return {"message": "Refreshing online ONNX sources" if started else "Online ONNX refresh is already running"}
+      if action in ("download_onnx", "compile_onnx", "delete_onnx") and ONNX_SOURCES_ENABLED:
+        if set(payload) != {"model"} or not isinstance(payload["model"], str) or not MODEL_ID.fullmatch(payload["model"]):
+          raise ModelError("Invalid ONNX model request")
+        return self._onnx_action(action, payload["model"])
       if action == "jetlink":
         self._require_parked()
         return self.jetlink_owner().configure(payload)
@@ -746,6 +1111,10 @@ class ModelManager:
           atomic_json(self.root / "preferences.json", saved)
         return {**self.snapshot(), "message": "Model preferences saved"}
       if action in ("download", "download_all", "refresh_manifest"):
+        if ONLINE_MODELS_DISABLED:
+          raise ModelError("Online models are disabled on this platform (unset SP_DISABLE_ONLINE_MODELS to enable)")
+        if PC:
+          raise ModelError("On PC download the ONNX source and compile it locally with MIGraphX")
         self._require_download_allowed()
         if self.worker is not None and self.worker.is_alive():
           raise ModelError("A model download is already running")
@@ -851,14 +1220,19 @@ class ModelManager:
           if mid in (saved["small"], saved["big"]):
             raise ModelError("Select another model before deleting this one")
           self._require_parked()
-          path.unlink(missing_ok=True)
+          from openpilot.starpilot.models.local_models import is_local_id, remove_local_model
+          if is_local_id(mid):
+            remove_local_model(self.root, mid)
+          else:
+            path.unlink(missing_ok=True)
           self.checked.pop(f"{mid}:standard", None)
         return {"message": "Downloaded model deleted"}
       raise ModelError("Unknown model action")
 
   def _refresh(self) -> None:
     url = f"{RESOURCE_URL}/manifests/model_names_v{MANIFEST_VERSION}.json"
-    with self.opener(url, timeout=30) as response:
+    opener = self._onnx_opener() if PC else self.opener
+    with opener(url, timeout=30) as response:
       raw = response.read(MAX_MANIFEST + 1)
     if len(raw) > MAX_MANIFEST:
       raise ModelError("Model catalog is too large")

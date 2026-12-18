@@ -69,8 +69,13 @@ def _document_identity(path: Path) -> tuple:
 @lru_cache(maxsize=8)
 def _cached_entries(root: Path, identities: tuple) -> dict[str, ModelEntry]:
   from openpilot.starpilot.models.manager import catalog
-  entries = dict(BY_ID)
-  for model_id, row in catalog(root).items():
+  from openpilot.starpilot.models import manager as manager_module
+  catalog_rows = catalog(root)
+  if getattr(manager_module, "ONLINE_MODELS_DISABLED", False):
+    entries = {mid: entry for mid, entry in BY_ID.items() if mid in (DEFAULT_SMALL, BUNDLED_CURRENT)}
+  else:
+    entries = dict(BY_ID)
+  for model_id, row in catalog_rows.items():
     entries[model_id] = (replace(BY_ID[model_id], name=row["name"]) if model_id in BY_ID else
                          ModelEntry(model_id, row["name"], "", "", COMPILER_REVISION, ARTIFACT_ABI,
                                     True, row["version"], row.get("uses_external_gpu", False)))
@@ -80,15 +85,27 @@ def _cached_entries(root: Path, identities: tuple) -> dict[str, ModelEntry]:
 def model_entries(root: Path | None = None) -> dict[str, ModelEntry]:
   """Resolve validated cached metadata without mutating the bundled catalog."""
   from openpilot.starpilot.models.manager import ROOT
+  from openpilot.starpilot.models.local_models import local_manifest_identity
   root = ROOT if root is None else root
-  identities = (_document_identity(CATALOG_PATH), _document_identity(root / "catalog.json"))
+  identities = (_document_identity(CATALOG_PATH), _document_identity(root / "catalog.json"), local_manifest_identity(root))
   return _cached_entries(root, identities).copy()
 
 
 def resolve_selection(requested_id: str | None, *, root: Path | None = None) -> ModelEntry:
-  """Resolve a saved request; absence means the bundled model, never an unknown ID."""
+  """Resolve a saved request; absence means the bundled model, never an unknown ID.
+
+  Local model ids are matched case-insensitively (legacy directories/configs may differ in case).
+  """
   model_id = DEFAULT_SMALL if requested_id in (None, BUNDLED_CURRENT) else requested_id
   entries = model_entries(root)
+  if isinstance(model_id, str):
+    cleaned = model_id.strip()
+    if cleaned in entries:
+      model_id = cleaned
+    else:
+      matches = [mid for mid, entry in entries.items() if mid.lower() == cleaned.lower() and entry.selectable]
+      if len(matches) == 1:
+        model_id = matches[0]
   if not isinstance(model_id, str) or model_id not in entries or not entries[model_id].selectable:
     raise ValueError("unqualified driving-model selection")
   return entries[model_id]

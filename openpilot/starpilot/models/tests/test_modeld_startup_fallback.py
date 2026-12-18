@@ -122,9 +122,11 @@ def test_remote_inference_failure_does_not_change_chestnut_status():
 def execute(statements, env):
   def exit_process(code):
     raise SystemExit(code)
+  env.setdefault("PC", False)
   env.setdefault("os", SimpleNamespace(getenv=lambda key: None, _exit=exit_process))
   env.setdefault("recovery_small_only", False)
   env.setdefault("coherent_warp", None)
+  env.setdefault("preloaded_small", None)
   env.setdefault("laboratory_request", None)
   from openpilot.starpilot.models.laboratory_runner import LaboratoryPair
   env.setdefault("LaboratoryPair", LaboratoryPair)

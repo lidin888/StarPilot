@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 import os
 import base64
+from openpilot.common.hardware import PC
+if PC:
+  # Force the OpenCL GPU backend (CL) on PC; see modeld.py for rationale.
+  os.environ['DEV'] = 'CL'
 from openpilot.starpilot.models.runtime_bridge.runtime import prepare as prepare_model_runtime
 prepare_model_runtime('monitoring')
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, load_oob
